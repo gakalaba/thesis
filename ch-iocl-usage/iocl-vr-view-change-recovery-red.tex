@@ -1,22 +1,6 @@
 % Add to the thesis preamble:
 % \usepackage{xcolor}
 \newcommand{\vradded}[1]{\textcolor{blue}{#1}}
-% Existing requirements: amsmath, amssymb, algorithm, algpseudocode.
-%
-% Red marks additions or replacements relative to the user's pasted version.
-% The original ordered-log names l,n,k are retained: C is an alias for l.
-% u is the first-round VR insertion log; U is its materialized unordered map.
-% Bag(u) maps each request handle to its immutable request details; repeated
-% insertions of the same handle are idempotent and have identical details.
-% Full logs are assumed; bag garbage collection is outside this algorithm.
-% Each stream follows ordinary VR prefix replication in a shared view.
-% Both streams must be installed before that replica becomes VR-normal.
-% PrepareOkU acknowledges the insertion stream; PrepareOk acknowledges C.
-% Normal first-round acknowledgments/callbacks use n_U and k_U.
-% A single v' suffices because every normal view installs both streams.
-% These algorithms restore replication state. IOCL's timestamp, coordination,
-% and execution-state reconstruction remains a separate step; VR-normal here
-% does not bypass that step or IOCL's normal execution conditions.
 
 \begin{algorithm}[!tb]
   \caption{Viewstamped Replication: Starting a View Change}
