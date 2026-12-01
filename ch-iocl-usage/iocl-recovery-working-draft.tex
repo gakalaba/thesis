@@ -1,381 +1,331 @@
-\section{Recovery Protocol and Proof}
+\newcommand{\arr}{\mathit{arrivalTS}}
+\newcommand{\fin}{\mathit{finalTS}}
+\newcommand{\lready}{\mathit{lastReadyTS}}
+\newcommand{\Rs}{\mathit{Resolved}}
+\newcommand{\Us}{\mathit{Unresolved}}
+\newcommand{\Send}[2]{\textbf{send} $#1$ to $\ell_{#2}$}
 
-\providecommand{\Hole}{\mathsf{HOLE}}
-\providecommand{\Proposed}{\mathsf{PROPOSED}}
-\providecommand{\Accepted}{\mathsf{ACCEPTED}}
-\providecommand{\Resolved}{\mathsf{RESOLVED}}
-\providecommand{\Historical}{\mathsf{historical}}
-\providecommand{\Replacement}{\mathsf{replacement}}
-\providecommand{\Recovering}{\mathsf{recovering}}
-\providecommand{\Normal}{\mathsf{normal}}
-\providecommand{\owner}{\mathsf{owner}}
-\providecommand{\arr}{\mathit{arrivalTS}}
-\providecommand{\fin}{\mathit{finalTS}}
-\providecommand{\lready}{\mathit{lastReadyTS}}
+% Candidate protocol; final-ACK/execution resumption (N) remains unspecified.
+% VR replica recovery is separate. ViewChange() installs v and returns (U,l), C=l.
+% i below is the shard ID; qualify the VR replica-number variable when composing.
+% Scope: at most one uninterrupted failover per shard, possibly concurrent.
+% Service inquiries only after selected state is restored; serialize handlers.
+% TODO layers: one shard once; one shard twice; two shards once each;
+% one of two shards twice; both shards twice. Add per-line layer annotations.
+% TODO: prove established values agree and no late evidence contradicts resolution.
+% TODO: prove all HOLEs are eventually resolved through the existing paths,
+% without a separate K phase or additional K notifications. The sentHoles fallback
+% in ResolveReceived is provisional pending that coverage proof.
 
-\noindent\textbf{Status.} A concrete candidate for analysis, not a proved
-failover protocol. This listing covers recovery only. It adds no normal-path
-replication round, no pre-round-1 POQ reservation, and no requirement that normal
-final ACKs wait for round 2. Repeated-failure safety and reconstructed-POQ safety
-remain proof obligations. No recovery-specific durable decision record is assumed.
-
-\paragraph{Inputs and notation.}
-At shard $i$, $C_i$ is the ordered log selected by the underlying view-change
-protocol, $U_i$ its selected unordered bag, and $W_i=U_i\setminus C_i$ the pending
-owned operations. Log selection must preserve the underlying replication
-protocol's guarantees; arbitrary union of conflicting logs is not assumed.
-Handles include owner identity. $N$ counts cluster shards; $p,P,m,S$ count
-predecessor operations, predecessor shards, successor operations, and successor
-shards. Historical evidence includes local request entries, predecessor-arrival
-arrays, valid retained buffers, and retained compaction metadata. Rejected stale
-messages do not become evidence merely by being buffered.
-
-For every relevant handle $o$, keep $b[o]=(state,t,origin,\pi)$, with states
-$\Hole,\Proposed,\Accepted,\Resolved$. Only resolved bindings are usable.
-The origin is historical or agreed replacement. Use symmetric sets
-\[
- \mathcal R=\{o:b[o].state=\Resolved\},\qquad
- \mathcal U=\{o:b[o].state\ne\Resolved\},\qquad
- \mathcal K=\{o\in\mathcal R:b[o].origin=\Historical\}.
-\]
-Known is the historical subset of Resolved. Proposed and Accepted remain
-Unresolved. Foreign handles represent dependency information and never enter
-local POQs. Initial response sets $V_o,H_o,N_o$ contain distinct respondents
-returning VALUE, HOLE, and NOPE, respectively. Inspect local evidence separately.
-
-\begin{center}
-\begin{tabular}{lll}
-\textbf{Recovery term} & \textbf{Message} & \textbf{2PC analogy}\\\hline
-Owner & -- & Coordinator\\
-Hole respondent & -- & Participant\\
-Candidate & $TENTATIVE(o,\pi,t)$ & Prepare\\
-Acceptance & $ACCEPT(o,\pi,t)$ & Yes vote\\
-Historical counter-evidence & $COUNTER(o,\pi,t_{old})$ & Reject with evidence\\
-Resolution & $RESOLVE(o,\pi,t,kind)$ & Decision/commit\\
-\end{tabular}
-\end{center}
-This is a mapping of concepts, not an invocation of a complete crash-safe 2PC
-implementation. Rejecting a candidate does not abort the client operation.
-
-\paragraph{Attempts and views.}
-Every cross-shard envelope identifies its sender and installed view.
-An inquiry names the requester's recovery attempt $r=(i,v_i,\eta)$; a proposal
-has identifier $\pi=(\owner(o),v_{\owner(o)},\eta,k)$. Responses name the
-inquiry/proposal they answer. Match values and identities as well as identifiers.
-Replies and votes are counted by distinct current sender incarnation.
-All handlers serialize with local normal-protocol transitions.
-
-\begin{algorithm}[p]
-\caption{View filtering and dispatch}
-\begin{algorithmic}[1]
-\Procedure{Receive}{$j,v,m$}
-  \If{$knownView[j]\ne\bot\land v<knownView[j]$}
-    \State \textbf{return}
-  \EndIf
-  \If{$knownView[j]=\bot\lor v>knownView[j]$}
-    \State $knownView[j]\gets v$
-    \State Invalidate unfinished reply/vote counts from older incarnations of $j$
-    \State Requery live collections or resend the current proposal as needed
-    \State Invalidate uncommitted proposals owned by $j$ in older views
-    \State Retain resolved bindings and their historical evidence
-  \EndIf
-  \If{$m$ is a recovery control message}
-    \State Dispatch the matching handler, even while recovering
-  \ElsIf{$mode=\Recovering$}
-    \State Buffer $m$ without READY, append, ACK release, or execution
-  \Else
-    \State Invoke the original normal handler
-  \EndIf
-\EndProcedure
-\Statex Higher-view messages update the map and are processed normally by type.
-\Statex Unknown views are not zero. Own view allocation uses the base view-change
-\Statex protocol; incrementing an arbitrary stale replica counter is insufficient.
-\end{algorithmic}
-\end{algorithm}
-
-\begin{algorithm}[p]
-\caption{Install state and begin collection}
-\begin{algorithmic}[1]
-\Procedure{BeginRecovery}{}
-  \State $mode\gets\Recovering$; $initialDone\gets\mathsf{false}$
-  \State Disable normal effects and POQ draining
-  \State Install a new own view $v_i$; $r\gets(i,v_i,\Call{FreshId}{})$
-  \State Reset volatile reply counts, proposals, subscriptions, and remote-view knowledge
-  \State Install selected $U_i,C_i$, snapshot, and retained metadata
-  \State Extract historical arrival bindings; mark them resolved with historical origin
-  \State $W_i\gets U_i\setminus C_i$
-  \State Register missing owned bindings and predecessor bindings as holes
-  \For{each key $K$}
-    \State $\lready[K]\gets\max(\{0\}\cup\{e.\fin+1:e\in C_i,e.K=K\})$
-  \EndFor
-  \State $shardTS\gets\max(\{0\}\cup\{e.\fin+1:e\in C_i\})$
-  \For{each shard $j\ne i$}
-    \State \textbf{send} $SEARCH(r,W_i)$ to $j$
-  \EndFor
-  \For{each distinct predecessor $q$ whose binding is needed}
-    \State \textbf{send} $LOOKUP(r,q)$ to $\owner(q)$, or handle locally
-    \State Report locally held historical evidence for $q$ to its owner
-  \EndFor
-  \State Await every initial SEARCH and LOOKUP reply; HOLE counts as an initial reply
-\EndProcedure
-\Statex Inquiries establish view fences. Answers wait for local state installation,
-\Statex never for the responder's global recovery. Log scanning can run in parallel
-\Statex with collection. No cluster-wide quorum substitutes for contacting every shard.
-\end{algorithmic}
-\end{algorithm}
-
-\begin{algorithm}[p]
-\caption{Immediate local answers and subscriptions}
-\begin{algorithmic}[1]
-\Function{LocalAnswer}{$o$}
-  \If{a resolved binding or retained historical value for $a(o)$ exists}
-    \State \Return $VALUE(o,t)$
-  \ElsIf{$mode=\Recovering$ and this recovery is seeking exactly $a(o)$}
-    \State \Return $HOLE(o)$
-  \Else
-    \State \Return $NOPE(o)$
-  \EndIf
-\EndFunction
-\Statex
-\Procedure{OnSearch}{$j,r_j,W$}
-  \State Apply the view fence and ensure selected local state is installed
-  \For{each $o\in W$}
-    \State $ans[o]\gets\Call{LocalAnswer}{o}$
-    \If{$ans[o]=HOLE(o)$}
-      \State Register $(j,r_j)$ as waiting for evidence/resolution about $o$
-    \EndIf
-  \EndFor
-  \State \textbf{send} $SEARCHREPLY(r_j,ans)$ to $j$
-\EndProcedure
-\Statex
-\Procedure{OnLookup}{$j,r_j,o$}
-  \State \textbf{assert} $\owner(o)=i$; ensure selected local state is installed
-  \State $ans\gets\Call{LocalAnswer}{o}$
-  \If{$ans=HOLE(o)$}
-    \State Add $(j,r_j)$ to $waiters[o]$
-  \EndIf
-  \State \textbf{send} $LOOKUPREPLY(r_j,ans)$ to $j$
-\EndProcedure
-\Statex Proposed/accepted candidates never generate VALUE replies.
-\Statex SEARCH requests owned bindings only; predecessor LOOKUPs go to their owners.
-\Statex Evidence found independently at a nonowner is routed to the owner.
-\end{algorithmic}
-\end{algorithm}
-
-\begin{algorithm}[p]
-\caption{Initial collection and candidate selection}
-\begin{algorithmic}[1]
-\Procedure{OnInitialReply}{$j,r_j,answers$}
-  \If{$r_j\ne r$}
-    \State \textbf{return}
-  \EndIf
-  \State Count the matching inquiry reply from the current sender incarnation
-  \State Classify owned-operation answers into $V_o,H_o,N_o$
-  \State Invoke HistoricalValue for owned VALUE replies; assert resolved-value agreement
-  \State Owner LOOKUP replies resolve corresponding dependency bindings
-  \If{all initial inquiry replies have arrived and $\neg initialDone$}
-    \State $initialDone\gets\mathsf{true}$
-    \For{each $o\in W_i$}
-      \If{$o\in\mathcal R$}
-        \State \Call{NotifyWaiters}{$o$}
-      \Else
-        \State $t\gets\max(shardTS,\lready[o.K])$; $shardTS\gets t+1$
-        \State $\pi\gets(i,v_i,r.\eta,\Call{NextProposal}{o})$
-        \State $b[o]\gets(\Proposed,t,\Replacement,\pi)$
-        \State $participants[o]\gets H_o$
-        \State \textbf{send} $TENTATIVE(o,\pi,t)$ to all participants
-        \State \Call{TryResolve}{$o$}
+\begin{algorithm}[!tb]
+  \caption{Ellis\_CT Shard Leader: Message Receipt and Failover Initialization}
+  \label{ellis-failover-init}
+  \begin{algorithmic}[1]
+    \State $i\gets$ this shard; $\mathcal S\gets$ shard IDs; $\ell_j\gets$ leader of shard $j$
+    \State $mode\gets\mathsf{normal}$; $knownView[\cdot]\gets\bot$ \Comment{$v$ is installed by VR}
+    \State $E,U\gets\emptyset$; $C\gets\langle\rangle$ \Comment{Entry table, bag, selected ordered log}
+    \State $\Rs,\Us\gets\emptyset$ \Comment{Owned entries absent from $C$, partitioned by arrival knowledge}
+    \State $V[\cdot],H[\cdot],N[\cdot]\gets\emptyset$ \Comment{Per-handle VALUE, HOLE, NOPE senders}
+    \State $sentHoles[\cdot]\gets\emptyset$ \Comment{Handle $\mapsto$ (waiting shard $\mapsto$ requester view)}
+    \State $buffer,tentativeBuffer\gets\langle\rangle$; $initialDone,poqBuilt\gets\mathsf{false}$
+    \Statex $e.proposed$: candidate selected; $e.accepted[j]$: candidate accepted by shard $j$
+    \Statex $e.T[p]\in\{\bot\}\cup(\mathsf{View}\times\mathsf{Timestamp})$: tentative predecessor value
+    \Statex $e.A[p]$: resolved predecessor arrival only; tentative values never enter $e.A$
+    \Statex $h=(\rho,i_h)$: handle; proposal identity is $(i_h,v_h,t)$
+    \Statex $\mathcal M_F$: the inquiry, reply, tentative, resolution and FoundValue message types
+    \Procedure{Receive}{$j,v_j,m$}
+      \If{$knownView[j]\ne\bot\land v_j<knownView[j]$}
+        \State \textbf{return}
       \EndIf
-    \EndFor
-    \State Process buffered TENTATIVE messages
-  \EndIf
-\EndProcedure
-\Statex Initial response sets are historical classifications, not permanent binding states.
-\Statex Preserve recovered values exactly; do not raise them to replacement floors.
-\Statex Predecessor arrivals affect finalTS through the original ordered fold;
-\Statex normal arrivalTS need not exceed predecessor arrivals.
-\end{algorithmic}
+      \State $knownView[j]\gets v_j$ \Comment{TODO layers 2/4/5: refresh on a newer peer view}
+      \If{$m.type\in\mathcal M_F$}
+        \State \Call{$\mathsf{handler}(m.type)$}{$j,v_j,m$}
+      \ElsIf{$mode=\mathsf{failover}$}
+        \State $buffer.\mathsf{append}(j,v_j,m)$
+      \Else
+        \State \Call{$\mathsf{normalHandler}(m.type)$}{$m$}
+      \EndIf
+    \EndProcedure
+    \Procedure{BeginFailover}{}
+      \State $mode\gets\mathsf{failover}$; $(U,C)\gets\Call{ViewChange}{}$
+      \If{$(U,C)=\bot\lor\neg\mathsf{isPrimary}()$}
+        \State \textbf{return} \Comment{VR completion also wakes nonprimary callers}
+      \EndIf
+      \State $E,\Rs,\Us,V,H,N,sentHoles\gets\emptyset$; $initialDone,poqBuilt\gets\mathsf{false}$
+      \State $knownView[i]\gets v$; $shardTS\gets0$; $\lready[\cdot]\gets0$
+      \State \Call{RestoreState}{$U,C$}
+      \For{each $e\in C$}
+        \State $K\gets e.m_{\mathrm{req}}.K$; $\lready[K]\gets\max(\lready[K],e.\fin+1)$
+        \State $shardTS\gets\max(shardTS,e.\arr+1)$ \Comment{Recover counter from arrivals, not per-key final floors}
+      \EndFor
+      \For{each $e\in\Rs\cup\Us$}
+        \State \Send{RecoveryInquiry(v,(e.\rho,i))}{\mathcal S\setminus\{i\}}
+        \For{$p\gets0$ \textbf{to} $|e.P|-1$}
+          \If{$e.P[p].i\ne i$}
+            \State \Send{PredecessorInquiry(v,e.P[p])}{e.P[p].i}
+          \EndIf
+        \EndFor
+      \EndFor
+      \State \Call{RecoveryInquiryReplyRecv}{$i,v,v,\bot,\mathsf{CHECK}$} \Comment{Also handle an empty collection}
+    \EndProcedure
+  \end{algorithmic}
 \end{algorithm}
 
-\begin{algorithm}[p]
-\caption{Historical evidence and owner-mediated dissemination}
-\begin{algorithmic}[1]
-\Procedure{HistoricalValue}{$o,t$}
-  \If{$o\in\mathcal R$}
-    \State \textbf{assert} $b[o].t=t$; \textbf{return}
-  \EndIf
-  \State Cancel any uncommitted conflicting candidate
-  \State $b[o]\gets(\Resolved,t,\Historical,\bot)$
-  \If{$\owner(o)=i$}
-    \State \textbf{send} historical $RESOLVE$ to every prior proposal recipient
-    \State Use the applicable current owner attempt/proposal identifiers
-    \State \Call{NotifyWaiters}{$o$}
-  \Else
-    \State \textbf{send} $EVIDENCE(o,t,\text{owner attempt})$ to $\owner(o)$
-  \EndIf
-\EndProcedure
-\Statex
-\Procedure{NotifyWaiters}{$o$}
-  \State \textbf{assert} $\owner(o)=i\land o\in\mathcal R$
-  \For{each live subscription $(j,r_j)$ for $o$}
-    \State \textbf{send} $OWNER\_VALUE(o,b[o].t,r_j)$ to $j$
-  \EndFor
-\EndProcedure
-\Statex
-\Procedure{OnEvidence}{$j,o,t,r_j$}
-  \State \textbf{assert} $\owner(o)=i$; match the current owner collection/attempt
-  \State \Call{HistoricalValue}{$o,t$}
-\EndProcedure
-\Statex
-\Procedure{OnOwnerValue}{$j,o,t,r_j$}
-  \State \textbf{assert} $j=\owner(o)$; match a live local lookup subscription
-  \If{$o\in\mathcal R$}
-    \State \textbf{assert} $b[o].t=t$
-  \Else
-    \State Discard an uncommitted candidate and record the owner's resolved binding
-  \EndIf
-\EndProcedure
-\Statex Resolving a historical HOLE also requires notification; discovering a value
-\Statex locally is not sufficient to unblock its requesters. Nonowners send evidence
-\Statex to the owner rather than broadcasting competing decisions.
-\end{algorithmic}
+\begin{algorithm}[!tb]
+  \caption{2.0 Ellis\_CT Shard Leader: Message Receipt and Failover Initialization}
+  \label{ellis-failover-init2}
+  \begin{algorithmic}[1]
+    \Procedure{RestoreState}{$U,C$}
+      \For{each $m_{\mathrm{req}}\in\operatorname{range}(U)$}
+        \State $e\gets\mathsf{newEntry}(m_{\mathrm{req}})$; $E(e.\rho)\gets e$; $\Us\gets\Us\cup\{e\}$
+        \State $e.\arr,e.\fin,e.logIdx\gets\bot$; $e.A[\cdot]\gets\bot$; $e.F[\cdot]\gets\mathsf{false}$
+        \State $e.vr1Done\gets\mathsf{true}$; $e.ready,e.vr2Done,e.timingMet\gets\mathsf{false}$
+        \State $e.S\gets\emptyset$; $e.T[\cdot]\gets\bot$; $e.proposed,e.accepted[\cdot]\gets\mathsf{false}$
+      \EndFor
+      \For{each retained entry $c\in C$}
+        \State $\Us\gets\Us\setminus\{E(c.\rho)\}$; $E(c.\rho)\gets\mathsf{copy}(c)$
+        \State $E(c.\rho).F[\cdot]\gets\mathsf{false}$; $E(c.\rho).S\gets\emptyset$; $E(c.\rho).T[\cdot]\gets\bot$
+        \State $E(c.\rho).vr1Done,E(c.\rho).ready\gets\mathsf{true}$; $E(c.\rho).timingMet\gets\mathsf{false}$
+      \EndFor
+      \For{each $c\in C$}
+        \State \Call{StoreArrival}{$(c.\rho,i),c.\arr$}
+        \For{each $p$ with $c.A[p]\ne\bot$}
+          \State \Call{StoreArrival}{$c.P[p],c.A[p]$}
+        \EndFor
+      \EndFor
+    \EndProcedure
+  \end{algorithmic}
 \end{algorithm}
 
-\begin{algorithm}[p]
-\caption{Participant handling of a tentative candidate}
-\begin{algorithmic}[1]
-\Procedure{OnTentative}{$j,o,\pi,t$}
-  \State \textbf{assert} $j=\owner(o)\ne i$; reject obsolete owner attempts/proposals
-  \If{$\neg initialDone$}
-    \State Buffer until initial collection completes; \textbf{return}
-  \EndIf
-  \If{$o\in\mathcal R$}
-    \State \textbf{send} $COUNTER(o,\pi,b[o].t)$ to $j$; \textbf{return}
-  \EndIf
-  \State A duplicate acceptance must name the same proposal and candidate
-  \State $b[o]\gets(\Accepted,t,\Replacement,\pi)$
-  \State \textbf{send} $ACCEPT(o,\pi,t)$ to $j$
-  \State Keep the binding unresolved and unusable; further inquiries receive HOLE
-\EndProcedure
-\Statex
-\Procedure{OnCounter}{$j,o,\pi,t_{old}$}
-  \State Match the current proposal or corresponding historical evidence inquiry
-  \State \Call{HistoricalValue}{$o,t_{old}$}
-\EndProcedure
-\Statex If historical evidence is discovered after ACCEPT but before RESOLVE,
-\Statex send COUNTER immediately. Proving that such evidence cannot invalidate
-\Statex a racing owner decision is a safety obligation of this candidate protocol.
-\end{algorithmic}
+\begin{algorithm}[!tb]
+  \caption{Ellis\_CT Shard Leader: Inquiry Receipt and Collection}
+  \label{ellis-failover-inquiry}
+  \begin{algorithmic}[1]
+    \Statex $RecoveryInquiry(v_r,h)$: search surviving successor evidence for an owned arrival
+    \Statex $PredecessorInquiry(v_r,h)$: obtain arrival from its owner; both use \textsc{RecoveryInquiryRecv}
+    \Statex Replies: $RecoveryInquiryReply(v_r,h,a)$ and $PredecessorInquiryReply(v_r,h,a)$
+    \Statex $a\in\{\mathsf{VALUE}(t),\mathsf{HOLE},\mathsf{NOPE}\}$; predecessor replies also allow $\mathsf{OWNER\_PENDING}$
+    \Statex \textsc{PredecessorInquiryReplyRecv} uses \textsc{RecoveryInquiryReplyRecv} with the same arguments
+    \Procedure{RecoveryInquiryRecv}{$j,v_j,v_r,h,kind$}
+      \State $t\gets\bot$
+      \If{$h.i=i\land h.\rho\in\operatorname{dom}(E)$}
+        \State $e\gets E(h.\rho)$
+        \If{$e.\arr\ne\bot\land(e\notin\Us)\land e.vr1Done$}
+          \State $t\gets e.\arr$
+        \EndIf
+      \EndIf
+      \For{each $e\in\operatorname{range}(E)$ and each $p$ with $e.P[p]=h$}
+        \If{$e.A[p]\ne\bot$}
+          \State \textbf{assert} $t=\bot\lor t=e.A[p]$; $t\gets e.A[p]$
+        \EndIf
+      \EndFor
+      \If{$t\ne\bot$}
+        \State $a\gets\mathsf{VALUE}(t)$
+      \ElsIf{$kind=\mathsf{predecessor}$}
+        \State \textbf{assert} $h.i=i$; $sentHoles[h][j]\gets v_r$
+        \State $a\gets\mathsf{OWNER\_PENDING}$ \Comment{Wait for assignment, recovery, or the request itself}
+      \ElsIf{$\exists e\in\operatorname{range}(E),p:e.P[p]=h\land e.A[p]=\bot$}
+        \State $a\gets\mathsf{HOLE}$; $sentHoles[h][j]\gets v_r$ \Comment{Also applies in normal mode}
+      \Else
+        \State $a\gets\mathsf{NOPE}$
+      \EndIf
+      \State \Send{\mathsf{replyType}(kind)(v_r,h,a)}{j}
+    \EndProcedure
+  \end{algorithmic}
 \end{algorithm}
 
-\begin{algorithm}[p]
-\caption{Owner decision and resolution receipt}
-\begin{algorithmic}[1]
-\Procedure{OnAccept}{$j,o,\pi,t$}
-  \If{$b[o].state\ne\Proposed$ or proposal/value does not match}
-    \State \textbf{return}
-  \EndIf
-  \State Record acceptance by $j$'s current incarnation
-  \State \Call{TryResolve}{$o$}
-\EndProcedure
-\Statex
-\Procedure{TryResolve}{$o$}
-  \If{$b[o].state\ne\Proposed$}
-    \State \textbf{return}
-  \EndIf
-  \If{some participant has not accepted this exact proposal}
-    \State \textbf{return}
-  \EndIf
-  \State $(t,\pi)\gets(b[o].t,b[o].\pi)$
-  \State $b[o]\gets(\Resolved,t,\Replacement,\pi)$
-  \State \textbf{send} $RESOLVE(o,\pi,t,\Replacement)$ to every participant
-  \State \Call{NotifyWaiters}{$o$}
-\EndProcedure
-\Statex
-\Procedure{OnResolve}{$j,o,\pi,t,kind$}
-  \State \textbf{assert} $j=\owner(o)$; match a current owner attempt
-  \If{$o\in\mathcal R$}
-    \State \textbf{assert} $b[o].t=t$; \textbf{return}
-  \EndIf
-  \If{$kind=\Replacement$}
-    \State Require matching ACCEPTED proposal; otherwise obtain current owner resolution
-  \EndIf
-  \State Historical resolution may override an uncommitted candidate
-  \State $b[o]\gets(\Resolved,t,kind,\pi)$
-\EndProcedure
-\Statex Current OWNER\_VALUE notifications also resolve matching lookup subscriptions.
-\Statex Conflicting resolved values are invariant violations, not overwrite cases.
-\end{algorithmic}
+\begin{algorithm}[!tb]
+  \caption{Ellis\_CT Shard Leader: Inquiry Receipt and Collection2.0}
+  \label{ellis-failover-inquiry2}
+  \begin{algorithmic}[1]
+    \Procedure{RecoveryInquiryReplyRecv}{$j,v_j,v_r,h,a$}
+      \If{$mode\ne\mathsf{failover}\lor v_r\ne v$}
+        \State \textbf{return}
+      \EndIf
+      \If{$a\ne\mathsf{CHECK}$}
+        \State $V[h],H[h],N[h]\gets V[h]\setminus\{j\},H[h]\setminus\{j\},N[h]\setminus\{j\}$
+        \If{$a=\mathsf{VALUE}(t)$}
+          \State $V[h]\gets V[h]\cup\{j\}$
+          \If{$h.i=i$}
+            \State \Call{ResolveReceived}{$j,v_j,h,t$}
+          \Else
+            \State \Call{StoreArrival}{$h,t$} \Comment{Initial predecessor VALUE needs no tentative proposal}
+            \State \Call{CreatePOQ}{}
+          \EndIf
+        \ElsIf{$a\in\{\mathsf{HOLE},\mathsf{OWNER\_PENDING}\}$}
+          \State $H[h]\gets H[h]\cup\{j\}$
+        \Else
+          \State $N[h]\gets N[h]\cup\{j\}$
+        \EndIf
+      \EndIf
+      \If{$initialDone$}
+        \State \textbf{return}
+      \EndIf
+      \For{each $e\in\Rs\cup\Us$}
+        \If{$V[(e.\rho,i)]\cup H[(e.\rho,i)]\cup N[(e.\rho,i)]\ne\mathcal S\setminus\{i\}$}
+          \State \textbf{return} \Comment{An owned operation still lacks an evidence reply}
+        \EndIf
+        \For{each $h_p\in e.P$ with $h_p.i\ne i$}
+          \If{$h_p.i\notin V[h_p]\cup H[h_p]\cup N[h_p]$}
+            \State \textbf{return} \Comment{A predecessor owner still owes an initial reply}
+          \EndIf
+        \EndFor
+      \EndFor
+      \State $initialDone\gets\mathsf{true}$
+      \For{each $e\in\mathsf{copy}(\Us)$}
+        \State $K\gets e.m_{\mathrm{req}}.K$; $e.\arr\gets\max(shardTS,\lready[K])$
+        \State $shardTS\gets shardTS+1$; $e.proposed\gets\mathsf{true}$
+        % TODO: revisit repeated arrival ties when lastReadyTS[K] dominates shardTS.
+        % Do not change the counter policy until that design question is resolved.
+        \For{each $s\in H[(e.\rho,i)]$}
+          \State \Send{Tentative((e.\rho,i),v,e.\arr)}{s}
+        \EndFor
+        \If{$H[(e.\rho,i)]=\emptyset$}
+          \State \Call{ResolveReceived}{$i,v,(e.\rho,i),e.\arr$}
+        \EndIf
+      \EndFor
+      \For{each $e\in\Rs$}
+        \State \Call{ResolveReceived}{$i,v,(e.\rho,i),e.\arr$} \Comment{Notify holes collected after an early VALUE}
+      \EndFor
+      \While{$tentativeBuffer\ne\langle\rangle$}
+        \State $(j,v_j,m)\gets tentativeBuffer.\mathsf{popFront}()$; \Call{Receive}{$j,v_j,m$}
+      \EndWhile
+      \State \Call{CreatePOQ}{}
+    \EndProcedure
+  \end{algorithmic}
 \end{algorithm}
 
-\begin{algorithm}[p]
-\caption{Candidate POQ reconstruction and resumption}
-\begin{algorithmic}[1]
-\Procedure{TryRebuild}{}
-  \If{$\neg initialDone$ or some required binding remains unresolved}
-    \State \textbf{return}
-  \EndIf
-  \State Preserve $C_i$ and all stored timestamps and predecessor evidence
-  \State Clear pending POQs; keep draining disabled
-  \For{each owned $o\in W_i$}
-    \State $e.\arr\gets b[o].t$; $e.\fin\gets e.\arr$
-    \State Fill $e.A$ in original predecessor order from resolved bindings
-    \State $e.ready\gets\mathsf{false}$; insert $e$ into $POQ[e.K]$
-  \EndFor
-  \For{each pending $e$}
-    \State Remove $e$ before changing its sort key
-    \State $e.\fin\gets\max(e.\arr,\Call{OriginalFold}{e.A})$
-    \State $e.ready\gets\mathsf{true}$
-    \State $\lready[e.K]\gets\max(\lready[e.K],e.\fin+1)$
-    \State Reinsert by $(e.\fin,e.\rho)$
-  \EndFor
-  \State Reset unknown predecessor-ACK receipts; rebuild per-key ACK wait queues
-  \State Re-register dependencies and request predecessor final ACKs
-  \State Enable normal POQ head draining and original round-2 replication
-  \State Process buffered operational messages through view filtering
-  \State Recompute ACK eligibility with the original same-key prefix condition
-  \State Restore/replay from a consistent snapshot and applied prefix
-  \State Deduplicate requests and preserve/reconstruct prior response values
-  \State Resume original execution barriers and replies; $mode\gets\Normal$
-\EndProcedure
-\Statex The reconstruction is the proposed algorithm, not an assumed POQSafe oracle.
-\Statex Its prefix and historical-ACK compatibility are to be tested and proved.
-\Statex POQs on distinct shards need not be equal or globally sorted together.
-\end{algorithmic}
+\begin{algorithm}[!tb]
+  \caption{Ellis\_CT Shard Leader: Tentative Agreement and Resolution}
+  \label{ellis-failover-agreement}
+  \begin{algorithmic}[1]
+    \Statex $Tentative(h,v_h,t_c)$; $TentativeReply(h,v_h,t_c,\mathit{vote},t)$
+    \Statex $Resolve(h,t)$; $FoundValue(v_r,h,t)$ \Comment{Decision; later fulfillment of an owner lookup}
+    \Statex \textsc{FoundValueRecv} checks $v_r=v$ then stores the value; \textsc{ResolveReceived} also serves local decisions
+    \Procedure{TentativeReceived}{$j,v_j,h,v_h,t_c$}
+      \State \textbf{assert} $j=h.i\ne i$; \textbf{assert} $v_h=v_j$
+      \If{$mode=\mathsf{failover}\land\neg initialDone$}
+        \State $tentativeBuffer.\mathsf{append}(j,v_j,Tentative(h,v_h,t_c))$; \textbf{return}
+      \EndIf
+      \State $t\gets\bot$
+      \For{each $e,p$ with $e.P[p]=h\land e.A[p]\ne\bot$}
+        \State \textbf{assert} $t=\bot\lor t=e.A[p]$; $t\gets e.A[p]$
+      \EndFor
+      \If{$t\ne\bot$}
+        \State \Send{TentativeReply(h,v_h,t_c,\mathsf{REJECT},t)}{j}
+      \Else
+        \For{each $e,p$ with $e.P[p]=h$}
+          \State \textbf{assert} $e.T[p]=\bot\lor e.T[p]=(v_h,t_c)$; $e.T[p]\gets(v_h,t_c)$
+        \EndFor
+        \State \Send{TentativeReply(h,v_h,t_c,\mathsf{ACCEPT},t_c)}{j}
+      \EndIf
+    \EndProcedure
+    \Procedure{TentativeReplyReceived}{$j,v_j,h,v_h,t_c,vote,t$}
+      \State \textbf{assert} $h.i=i$; $e\gets E(h.\rho)$
+      \If{$v_h=v\land e\in\Rs\land vote=\mathsf{REJECT}$}
+        \State \textbf{assert} $e.\arr=t$; \textbf{return}
+      \EndIf
+      \If{$v_h\ne v\lor e\notin\Us\lor\neg e.proposed\lor e.\arr\ne t_c\lor j\notin H[h]$}
+        \State \textbf{return}
+      \EndIf
+      \If{$vote=\mathsf{REJECT}$}
+        \State \Call{ResolveReceived}{$j,v_j,h,t$}
+      \Else
+        \State \textbf{assert} $t=t_c$; $e.accepted[j]\gets\mathsf{true}$
+        \If{$\forall s\in H[h]:e.accepted[s]$}
+          \State \Call{ResolveReceived}{$i,v,h,t_c$}
+        \EndIf
+      \EndIf
+    \EndProcedure
+  \end{algorithmic}
 \end{algorithm}
 
-\paragraph{Failures during recovery.}
-Restart from selected replicated state after another failover. Surviving resolved
-bindings return VALUE; proposed or accepted-but-unresolved bindings return HOLE
-when being recovered. A newer owner view invalidates old uncommitted proposals,
-not retained resolved evidence. Obsolete replies cannot satisfy new collections.
-A learned newer participant incarnation invalidates its old unfinished vote.
-Owners that already resolved a binding preserve it and answer new lookups with it.
-Candidate-only state is not silently promoted to VALUE on restart.
+\begin{algorithm}[!tb]
+  \caption{2.0Ellis\_CT Shard Leader: Tentative Agreement and Resolution}
+  \label{ellis-failover-agreement2}
+  \begin{algorithmic}[1]
+    \Procedure{ResolveReceived}{$j,v_j,h,t$}
+      \State \textbf{assert} $h.i=i\lor j=h.i$ \Comment{Owned evidence, or decision from the owner}
+      \If{$h.i\ne i$}
+        \State $hasTentative\gets\exists e,p:e.P[p]=h\land e.T[p]\ne\bot\land e.T[p][1]=v_j$
+        \State $hasResolved\gets\exists e,p:e.P[p]=h\land e.A[p]\ne\bot$
+        \State \textbf{assert} $hasTentative\lor hasResolved$
+        \For{each $e,p$ with $e.P[p]=h\land e.A[p]\ne\bot$}
+          \State \textbf{assert} $e.A[p]=t$ \Comment{A mismatch is a protocol failure; do not proceed}
+        \EndFor
+      \EndIf
+      \State \Call{StoreArrival}{$h,t$} \Comment{The resolved value may differ from the tentative candidate}
+      \If{$h.i=i$}
+        \For{each $s\in H[h]$}
+          \State \Send{Resolve(h,t)}{s}
+        \EndFor
+        \For{each $s\in\operatorname{dom}(sentHoles[h])\setminus H[h]$}
+          \State \Send{FoundValue(sentHoles[h][s],h,t)}{s}
+        \EndFor
+        \State $sentHoles[h]\gets\emptyset$ \Comment{TODO: prove this fallback redundant without K messages}
+      \EndIf
+      \State \Call{CreatePOQ}{} \Comment{No-op until all owned arrivals are resolved}
+    \EndProcedure
+    \Procedure{StoreArrival}{$h,t$}
+      \If{$h.i=i\land h.\rho\in\operatorname{dom}(E)$}
+        \State $e\gets E(h.\rho)$; \textbf{assert} $e\in\Us\lor e.\arr=\bot\lor e.\arr=t$; $e.\arr\gets t$
+        \If{$e\in\Us$}
+          \State $\Us\gets\Us\setminus\{e\}$; $\Rs\gets\Rs\cup\{e\}$
+        \EndIf
+      \EndIf
+      \For{each $e,p$ with $e.P[p]=h$}
+        \State \textbf{assert} $e.A[p]=\bot\lor e.A[p]=t$; $e.A[p]\gets t$; $e.T[p]\gets\bot$
+      \EndFor
+    \EndProcedure
+  \end{algorithmic}
+\end{algorithm}
 
-\paragraph{Proof boundaries.}
-The intended claim is that a surviving RESOLVE decision or resolved binding
-preserves its value; if all such copies disappear, any surviving dependent effect
-must either provide sufficient recovery evidence or be safely invalidated. This
-is a lemma to prove, not a consequence of losing the coordinator alone.
-Likewise, replacement of an unrecoverable timestamp must preserve every
-IOCL-relevant surviving ordering obligation. A final ACK can externalize an
-ordering condition without carrying a timestamp or finalTS. Duplicate suppression
-alone does not establish that the reconstructed prefix preserves that condition.
 
-\paragraph{First invariant targets.}
-\begin{enumerate}
-\item All admissible historical VALUE reports for a binding agree.
-\item Every retained historical value is reported; rejected stale messages cannot
-introduce an unreported usable binding after a fence, including after restart.
-\item Every ongoing reconstruction capable of discovering a binding is represented
-by a HOLE; completed NOPE answers cannot silently become incompatible usable data.
-\item Holes resolve before incompatible replacements become usable. Accepted values
-remain unusable until resolution; late conflicting resolved values are unreachable.
-\item Resolution and evidence rediscovery remain safe under arbitrary repeated
-leader failovers within the underlying replication protocol's fault assumptions.
-\item Reconstructed timestamp floors, READY states, and POQ draining fit the retained
-ordered prefix and preserve the ordering obligations exposed by prior final ACKs.
-\item Replay, result caching, and duplicate suppression preserve logical operation
-identity and client dependency reference counts.
-\end{enumerate}
+\begin{algorithm}[!tb]
+  \caption{Ellis\_CT Shard Leader: POQ Construction and Outstanding Integration}
+  \label{ellis-failover-poq}
+  \begin{algorithmic}[1]
+    \Statex $POQ[K]$: sorted by $(finalTS,\rho)$, as in the normal protocol
+    \Statex $poqBuilt$: prevents reconstruction after subsequent predecessor notifications
+    \Procedure{CreatePOQ}{}
+      \If{$mode\ne\mathsf{failover}\lor\neg initialDone\lor\Us\ne\emptyset\lor poqBuilt$}
+        \State \textbf{return}
+      \EndIf
+      \State $POQ[\cdot]\gets\emptyset$
+      \For{each $e\in\Rs$}
+        \State $e.\fin\gets e.\arr$; $e.ready\gets\mathsf{false}$
+        \If{$\bot\notin e.A$}
+          \State $e.\fin\gets\max(e.\arr,\Call{foldl}{e.A})$; $e.ready\gets\mathsf{true}$
+          \State $K\gets e.m_{\mathrm{req}}.K$; $\lready[K]\gets\max(\lready[K],e.\fin+1)$
+        \EndIf
+        \State $POQ[e.m_{\mathrm{req}}.K].\mathsf{insertSorted}(e)$
+      \EndFor
+      \State $poqBuilt\gets\mathsf{true}$
+      \Statex \Comment{N: ACK restoration, execution/reply replay and normal resumption remain TODO}
+    \EndProcedure
+    \Statex
+    \Procedure{FoundValueRecv}{$j,v_j,v_r,h,t$}
+      \If{$v_r\ne v$}
+        \State \textbf{return}
+      \EndIf
+      \State \textbf{assert} $j=h.i$ \Comment{Fulfillment of an owner lookup, not a proposal decision}
+      \State \Call{StoreArrival}{$h,t$}; \Call{CreatePOQ}{}
+      \Statex \Comment{TODO N: if POQ already built, perform the normal READY promotion/reinsertion}
+    \EndProcedure
+    \Statex
+    \Procedure{ArrivalAssigned}{$h,t$}
+      \State \textbf{assert} $h.i=i$ \Comment{Hook after normal VR1 assigns this arrival timestamp}
+      \For{each $s\in\operatorname{dom}(sentHoles[h])$}
+        \State \Send{FoundValue(sentHoles[h][s],h,t)}{s}
+      \EndFor
+      \State $sentHoles[h]\gets\emptyset$
+    \EndProcedure
+    \Statex
+    \Statex \Comment{TODO N: retained log execution, final-ACK queues, dependencies and responses}
+    \Statex \Comment{TODO N: permit normal head draining only after all POQ entries are installed}
+    \Statex \Comment{TODO N: pop READY heads using the original ordered append/VR2 path}
+    \Statex \Comment{TODO layers 2/4/5: inquiry refresh, invalid votes, delayed Resolve, partial decision delivery}
+    \Statex \Comment{TODO: prove late counter-evidence cannot contradict an established replacement}
+    \Statex \Comment{TODO: add per-line layer annotations after those rules have been derived}
+  \end{algorithmic}
+\end{algorithm}
