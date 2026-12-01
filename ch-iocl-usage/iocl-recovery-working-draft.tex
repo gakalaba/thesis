@@ -4,35 +4,47 @@
 \newcommand{\Rs}{\mathit{Resolved}}
 \newcommand{\Us}{\mathit{Unresolved}}
 \newcommand{\Send}[2]{\textbf{send} $#1$ to $\ell_{#2}$}
-
-% Candidate protocol; final-ACK/execution resumption (N) remains unspecified.
+% Candidate protocol. final-ACK/execution resumption (N) remains unspecified.
 % VR replica recovery is separate. ViewChange() installs v and returns (U,l), C=l.
-% i below is the shard ID; qualify the VR replica-number variable when composing.
+% i below is the shard ID. qualify the VR replica-number variable when composing.
 % Scope: at most one uninterrupted failover per shard, possibly concurrent.
-% Service inquiries only after selected state is restored; serialize handlers.
-% TODO layers: one shard once; one shard twice; two shards once each;
-% one of two shards twice; both shards twice. Add per-line layer annotations.
+% Service inquiries only after selected state is restored. serialize handlers.
+% TODO layers: one shard once. one shard twice. two shards once each.
+% one of two shards twice. both shards twice. Add per-line layer annotations.
 % TODO: prove established values agree and no late evidence contradicts resolution.
 % TODO: prove all HOLEs are eventually resolved through the existing paths,
 % without a separate K phase or additional K notifications. The sentHoles fallback
 % in ResolveReceived is provisional pending that coverage proof.
-
 \begin{algorithm}[!tb]
   \caption{Ellis\_CT Shard Leader: Message Receipt and Failover Initialization}
   \label{ellis-failover-init}
   \begin{algorithmic}[1]
-    \State $i\gets$ this shard; $\mathcal S\gets$ shard IDs; $\ell_j\gets$ leader of shard $j$
-    \State $mode\gets\mathsf{normal}$; $knownView[\cdot]\gets\bot$ \Comment{$v$ is installed by VR}
-    \State $E,U\gets\emptyset$; $C\gets\langle\rangle$ \Comment{Entry table, bag, selected ordered log}
-    \State $\Rs,\Us\gets\emptyset$ \Comment{Owned entries absent from $C$, partitioned by arrival knowledge}
-    \State $V[\cdot],H[\cdot],N[\cdot]\gets\emptyset$ \Comment{Per-handle VALUE, HOLE, NOPE senders}
+    \State $i\gets$ this shard
+    \State $\mathcal S\gets$ shard IDs
+    \State $\ell_j\gets$ leader of shard $j$
+    \State $mode\gets\mathsf{normal}$
+    \State $knownView[\cdot]\gets\bot$ \Comment{$v$ is installed by VR}
+    \State $E\gets \emptyset$
+    \State $U\gets \emptyset$
+    \State $C\gets\langle\rangle$ \Comment{Entry table, bag, selected ordered log}
+    \State $\Rs\gets \emptyset$
+    \State $\Us\gets \emptyset$ \Comment{Owned entries absent from $C$, partitioned by arrival knowledge}
+    \State $V[\cdot]\gets \emptyset$
+    \State $H[\cdot]\gets \emptyset$
+    \State $N[\cdot]\gets \emptyset$ \Comment{Per-handle VALUE, HOLE, NOPE senders}
     \State $sentHoles[\cdot]\gets\emptyset$ \Comment{Handle $\mapsto$ (waiting shard $\mapsto$ requester view)}
-    \State $buffer,tentativeBuffer\gets\langle\rangle$; $initialDone,poqBuilt\gets\mathsf{false}$
-    \Statex $e.proposed$: candidate selected; $e.accepted[j]$: candidate accepted by shard $j$
+    \State $buffer\gets \langle\rangle$
+    \State $tentativeBuffer\gets \langle\rangle$
+    \State $initialDone\gets \mathsf{false}$
+    \State $poqBuilt\gets \mathsf{false}$
+    \Statex $e.proposed$: candidate selected
+    \Statex $e.accepted[j]$: candidate accepted by shard $j$
     \Statex $e.T[p]\in\{\bot\}\cup(\mathsf{View}\times\mathsf{Timestamp})$: tentative predecessor value
-    \Statex $e.A[p]$: resolved predecessor arrival only; tentative values never enter $e.A$
-    \Statex $h=(\rho,i_h)$: handle; proposal identity is $(i_h,v_h,t)$
-    \Statex $\mathcal M_F$: the inquiry, reply, tentative, resolution and FoundValue message types
+    \Statex $e.A[p]$: resolved predecessor arrival only
+    \Statex tentative values never enter $e.A$
+    \Statex $h=(\rho,i_h)$: handle
+    \Statex proposal identity is $(i_h,v_h,t)$
+    \Statex $\mathcal M_F$: the inquiry, reply, tentative, resolution message types
     \Procedure{Receive}{$j,v_j,m$}
       \If{$knownView[j]\ne\bot\land v_j<knownView[j]$}
         \State \textbf{return}
@@ -47,15 +59,27 @@
       \EndIf
     \EndProcedure
     \Procedure{BeginFailover}{}
-      \State $mode\gets\mathsf{failover}$; $(U,C)\gets\Call{ViewChange}{}$
+      \State $mode\gets\mathsf{failover}$
+      \State $(U,C)\gets\Call{ViewChange}{}$
       \If{$(U,C)=\bot\lor\neg\mathsf{isPrimary}()$}
         \State \textbf{return} \Comment{VR completion also wakes nonprimary callers}
       \EndIf
-      \State $E,\Rs,\Us,V,H,N,sentHoles\gets\emptyset$; $initialDone,poqBuilt\gets\mathsf{false}$
-      \State $knownView[i]\gets v$; $shardTS\gets0$; $\lready[\cdot]\gets0$
-      \State \Call{RestoreState}{$U,C$}
+      \State $E\gets \emptyset$
+      \State $\Rs\gets \emptyset$
+      \State $\Us\gets \emptyset$
+      \State $V\gets \emptyset$
+      \State $H\gets \emptyset$
+      \State $N\gets \emptyset$
+      \State $sentHoles\gets \emptyset$
+      \State $initialDone\gets \mathsf{false}$
+      \State $poqBuilt\gets \mathsf{false}$
+      \State $knownView[i]\gets v$
+      \State $shardTS\gets0$
+      \State $\lready[\cdot]\gets0$
+      \State \Call{InitializeFailoverState}{$U,C$}
       \For{each $e\in C$}
-        \State $K\gets e.m_{\mathrm{req}}.K$; $\lready[K]\gets\max(\lready[K],e.\fin+1)$
+        \State $K\gets e.m_{\mathrm{req}}.K$
+        \State $\lready[K]\gets\max(\lready[K],e.\fin+1)$
         \State $shardTS\gets\max(shardTS,e.\arr+1)$ \Comment{Recover counter from arrivals, not per-key final floors}
       \EndFor
       \For{each $e\in\Rs\cup\Us$}
@@ -66,74 +90,98 @@
           \EndIf
         \EndFor
       \EndFor
-      \State \Call{RecoveryInquiryReplyRecv}{$i,v,v,\bot,\mathsf{CHECK}$} \Comment{Also handle an empty collection}
+      \State \Call{FinishInitialCollection}{}
     \EndProcedure
   \end{algorithmic}
 \end{algorithm}
-
 \begin{algorithm}[!tb]
   \caption{2.0 Ellis\_CT Shard Leader: Message Receipt and Failover Initialization}
   \label{ellis-failover-init2}
   \begin{algorithmic}[1]
-    \Procedure{RestoreState}{$U,C$}
+    \Procedure{InitializeFailoverState}{$U,C$}
+      \Statex \Comment{Create owned entries from the replicated unordered bag}
       \For{each $m_{\mathrm{req}}\in\operatorname{range}(U)$}
-        \State $e\gets\mathsf{newEntry}(m_{\mathrm{req}})$; $E(e.\rho)\gets e$; $\Us\gets\Us\cup\{e\}$
-        \State $e.\arr,e.\fin,e.logIdx\gets\bot$; $e.A[\cdot]\gets\bot$; $e.F[\cdot]\gets\mathsf{false}$
-        \State $e.vr1Done\gets\mathsf{true}$; $e.ready,e.vr2Done,e.timingMet\gets\mathsf{false}$
-        \State $e.S\gets\emptyset$; $e.T[\cdot]\gets\bot$; $e.proposed,e.accepted[\cdot]\gets\mathsf{false}$
+        \State $e\gets\mathsf{newEntry}(m_{\mathrm{req}})$
+        \State $E(e.\rho)\gets e$
+        \State $\Us\gets\Us\cup\{e\}$
+        \State $e.\arr\gets \bot$
+        \State $e.\fin\gets \bot$
+        \State $e.logIdx\gets \bot$
+        \State $e.A[\cdot]\gets\bot$
+        \State $e.F[\cdot]\gets\mathsf{false}$
+        \State $e.vr1Done\gets\mathsf{true}$
+        \State $e.ready\gets \mathsf{false}$
+        \State $e.vr2Done\gets \mathsf{false}$
+        \State $e.timingMet\gets \mathsf{false}$
+        \State $e.S\gets\emptyset$
+        \State $e.T[\cdot]\gets\bot$
+        \State $e.proposed\gets \mathsf{false}$
+        \State $e.accepted[\cdot]\gets \mathsf{false}$
       \EndFor
+      \Statex \Comment{Replace bag entries with retained ordered-log entries}
       \For{each retained entry $c\in C$}
-        \State $\Us\gets\Us\setminus\{E(c.\rho)\}$; $E(c.\rho)\gets\mathsf{copy}(c)$
-        \State $E(c.\rho).F[\cdot]\gets\mathsf{false}$; $E(c.\rho).S\gets\emptyset$; $E(c.\rho).T[\cdot]\gets\bot$
-        \State $E(c.\rho).vr1Done,E(c.\rho).ready\gets\mathsf{true}$; $E(c.\rho).timingMet\gets\mathsf{false}$
+        \State $\Us\gets\Us\setminus\{E(c.\rho)\}$
+        \State $E(c.\rho)\gets\mathsf{copy}(c)$
+        \State $E(c.\rho).F[\cdot]\gets\mathsf{false}$
+        \State $E(c.\rho).S\gets\emptyset$
+        \State $E(c.\rho).T[\cdot]\gets\bot$
+        \State $E(c.\rho).vr1Done\gets \mathsf{true}$
+        \State $E(c.\rho).ready\gets \mathsf{true}$
+        \State $E(c.\rho).timingMet\gets\mathsf{false}$
       \EndFor
+      \Statex \Comment{Recover arrivals recorded in the ordered log}
       \For{each $c\in C$}
-        \State \Call{StoreArrival}{$(c.\rho,i),c.\arr$}
+        \State \Call{setArrivalTS}{$(c.\rho,i),c.\arr$}
+        \Statex \Comment{Recover recorded predecessor arrival timestamps}
         \For{each $p$ with $c.A[p]\ne\bot$}
-          \State \Call{StoreArrival}{$c.P[p],c.A[p]$}
+          \State \Call{setArrivalTS}{$c.P[p],c.A[p]$}
         \EndFor
       \EndFor
     \EndProcedure
   \end{algorithmic}
 \end{algorithm}
-
 \begin{algorithm}[!tb]
   \caption{Ellis\_CT Shard Leader: Inquiry Receipt and Collection}
   \label{ellis-failover-inquiry}
   \begin{algorithmic}[1]
     \Statex $RecoveryInquiry(v_r,h)$: search surviving successor evidence for an owned arrival
-    \Statex $PredecessorInquiry(v_r,h)$: obtain arrival from its owner; both use \textsc{RecoveryInquiryRecv}
+    \Statex $PredecessorInquiry(v_r,h)$: obtain arrival from its owner
+    \Statex both use \textsc{RecoveryInquiryRecv}
     \Statex Replies: $RecoveryInquiryReply(v_r,h,a)$ and $PredecessorInquiryReply(v_r,h,a)$
-    \Statex $a\in\{\mathsf{VALUE}(t),\mathsf{HOLE},\mathsf{NOPE}\}$; predecessor replies also allow $\mathsf{OWNER\_PENDING}$
+    \Statex $a\in\{\mathsf{VALUE}(t),\mathsf{HOLE},\mathsf{NOPE}\}$
+    \Statex predecessor replies also allow $\mathsf{OWNER\_PENDING}$
     \Statex \textsc{PredecessorInquiryReplyRecv} uses \textsc{RecoveryInquiryReplyRecv} with the same arguments
     \Procedure{RecoveryInquiryRecv}{$j,v_j,v_r,h,kind$}
-      \State $t\gets\bot$
-      \If{$h.i=i\land h.\rho\in\operatorname{dom}(E)$}
+      \State $t\gets\bot$ \Comment{No established arrival found yet}
+      \If{$h.i=i\land h.\rho\in\operatorname{dom}(E)$} \Comment{Look up an operation owned here}
         \State $e\gets E(h.\rho)$
-        \If{$e.\arr\ne\bot\land(e\notin\Us)\land e.vr1Done$}
+        \If{$e.\arr\ne\bot\land(e\notin\Us)\land e.vr1Done$} \Comment{Exclude tentative arrivals}
           \State $t\gets e.\arr$
         \EndIf
       \EndIf
+      \Statex \Comment{Look for the arrival recorded by a local successor}
       \For{each $e\in\operatorname{range}(E)$ and each $p$ with $e.P[p]=h$}
         \If{$e.A[p]\ne\bot$}
-          \State \textbf{assert} $t=\bot\lor t=e.A[p]$; $t\gets e.A[p]$
+          \State \textbf{assert} $t=\bot\lor t=e.A[p]$
+          \State $t\gets e.A[p]$
         \EndIf
       \EndFor
       \If{$t\ne\bot$}
-        \State $a\gets\mathsf{VALUE}(t)$
-      \ElsIf{$kind=\mathsf{predecessor}$}
-        \State \textbf{assert} $h.i=i$; $sentHoles[h][j]\gets v_r$
+        \State $a\gets\mathsf{VALUE}(t)$ \Comment{Report established evidence}
+      \ElsIf{$kind=\mathsf{predecessor}$} \Comment{The requester is asking the owner directly}
+        \State \textbf{assert} $h.i=i$
+        \State $sentHoles[h][j]\gets v_r$
         \State $a\gets\mathsf{OWNER\_PENDING}$ \Comment{Wait for assignment, recovery, or the request itself}
       \ElsIf{$\exists e\in\operatorname{range}(E),p:e.P[p]=h\land e.A[p]=\bot$}
-        \State $a\gets\mathsf{HOLE}$; $sentHoles[h][j]\gets v_r$ \Comment{Also applies in normal mode}
+        \State $a\gets\mathsf{HOLE}$
+        \State $sentHoles[h][j]\gets v_r$ \Comment{Also applies in normal mode}
       \Else
-        \State $a\gets\mathsf{NOPE}$
+        \State $a\gets\mathsf{NOPE}$ \Comment{No value and no unresolved local dependency}
       \EndIf
-      \State \Send{\mathsf{replyType}(kind)(v_r,h,a)}{j}
+      \State \Send{\mathsf{replyType}(kind)(v_r,h,a)}{j} \Comment{Echo the requester view}
     \EndProcedure
   \end{algorithmic}
 \end{algorithm}
-
 \begin{algorithm}[!tb]
   \caption{Ellis\_CT Shard Leader: Inquiry Receipt and Collection2.0}
   \label{ellis-failover-inquiry2}
@@ -142,14 +190,16 @@
       \If{$mode\ne\mathsf{failover}\lor v_r\ne v$}
         \State \textbf{return}
       \EndIf
-      \If{$a\ne\mathsf{CHECK}$}
-        \State $V[h],H[h],N[h]\gets V[h]\setminus\{j\},H[h]\setminus\{j\},N[h]\setminus\{j\}$
+
+        \State $V[h]\gets V[h]\setminus\{j\}$
+        \State $H[h]\gets H[h]\setminus\{j\}$
+        \State $N[h]\gets N[h]\setminus\{j\}$
         \If{$a=\mathsf{VALUE}(t)$}
           \State $V[h]\gets V[h]\cup\{j\}$
           \If{$h.i=i$}
-            \State \Call{ResolveReceived}{$j,v_j,h,t$}
+            \State \Call{ResolveReceived}{$j,v_j,v,h,t$}
           \Else
-            \State \Call{StoreArrival}{$h,t$} \Comment{Initial predecessor VALUE needs no tentative proposal}
+            \State \Call{setArrivalTS}{$h,t$} \Comment{Initial predecessor VALUE needs no tentative proposal}
             \State \Call{CreatePOQ}{}
           \EndIf
         \ElsIf{$a\in\{\mathsf{HOLE},\mathsf{OWNER\_PENDING}\}$}
@@ -157,7 +207,10 @@
         \Else
           \State $N[h]\gets N[h]\cup\{j\}$
         \EndIf
-      \EndIf
+
+      \State \Call{FinishInitialCollection}{}
+    \EndProcedure
+    \Procedure{FinishInitialCollection}{}
       \If{$initialDone$}
         \State \textbf{return}
       \EndIf
@@ -173,114 +226,132 @@
       \EndFor
       \State $initialDone\gets\mathsf{true}$
       \For{each $e\in\mathsf{copy}(\Us)$}
-        \State $K\gets e.m_{\mathrm{req}}.K$; $e.\arr\gets\max(shardTS,\lready[K])$
-        \State $shardTS\gets shardTS+1$; $e.proposed\gets\mathsf{true}$
+        \State $K\gets e.m_{\mathrm{req}}.K$
+        \State $e.\arr\gets\max(shardTS,\lready[K])$
+        \State $shardTS\gets shardTS+1$
+        \State $e.proposed\gets\mathsf{true}$
         % TODO: revisit repeated arrival ties when lastReadyTS[K] dominates shardTS.
         % Do not change the counter policy until that design question is resolved.
         \For{each $s\in H[(e.\rho,i)]$}
           \State \Send{Tentative((e.\rho,i),v,e.\arr)}{s}
         \EndFor
         \If{$H[(e.\rho,i)]=\emptyset$}
-          \State \Call{ResolveReceived}{$i,v,(e.\rho,i),e.\arr$}
+          \State \Call{ResolveReceived}{$i,v,v,(e.\rho,i),e.\arr$}
         \EndIf
       \EndFor
       \For{each $e\in\Rs$}
-        \State \Call{ResolveReceived}{$i,v,(e.\rho,i),e.\arr$} \Comment{Notify holes collected after an early VALUE}
+        \State \Call{ResolveReceived}{$i,v,v,(e.\rho,i),e.\arr$} \Comment{Notify holes collected after an early VALUE}
       \EndFor
       \While{$tentativeBuffer\ne\langle\rangle$}
-        \State $(j,v_j,m)\gets tentativeBuffer.\mathsf{popFront}()$; \Call{Receive}{$j,v_j,m$}
+        \State $(j,v_j,m)\gets tentativeBuffer.\mathsf{popFront}()$
+        \State \Call{Receive}{$j,v_j,m$}
       \EndWhile
       \State \Call{CreatePOQ}{}
     \EndProcedure
   \end{algorithmic}
 \end{algorithm}
-
 \begin{algorithm}[!tb]
   \caption{Ellis\_CT Shard Leader: Tentative Agreement and Resolution}
   \label{ellis-failover-agreement}
   \begin{algorithmic}[1]
-    \Statex $Tentative(h,v_h,t_c)$; $TentativeReply(h,v_h,t_c,\mathit{vote},t)$
-    \Statex $Resolve(h,t)$; $FoundValue(v_r,h,t)$ \Comment{Decision; later fulfillment of an owner lookup}
-    \Statex \textsc{FoundValueRecv} checks $v_r=v$ then stores the value; \textsc{ResolveReceived} also serves local decisions
+    \Statex $Tentative(h,v_h,t_c)$
+    \Statex $TentativeReply(h,v_h,t_c,\mathit{vote},t)$
+    \Statex $Resolve(v_r,h,t)$ \Comment{Resolved binding for recipient view $v_r$}
+    \Statex \textsc{ResolveReceived} handles decisions and pending owner-lookup responses
     \Procedure{TentativeReceived}{$j,v_j,h,v_h,t_c$}
-      \State \textbf{assert} $j=h.i\ne i$; \textbf{assert} $v_h=v_j$
+      \State \textbf{assert} $j=h.i\ne i$
+      \State \textbf{assert} $v_h=v_j$
       \If{$mode=\mathsf{failover}\land\neg initialDone$}
-        \State $tentativeBuffer.\mathsf{append}(j,v_j,Tentative(h,v_h,t_c))$; \textbf{return}
+        \State $tentativeBuffer.\mathsf{append}(j,v_j,Tentative(h,v_h,t_c))$
+        \State \textbf{return}
       \EndIf
       \State $t\gets\bot$
       \For{each $e,p$ with $e.P[p]=h\land e.A[p]\ne\bot$}
-        \State \textbf{assert} $t=\bot\lor t=e.A[p]$; $t\gets e.A[p]$
+        \State \textbf{assert} $t=\bot\lor t=e.A[p]$
+        \State $t\gets e.A[p]$
       \EndFor
       \If{$t\ne\bot$}
         \State \Send{TentativeReply(h,v_h,t_c,\mathsf{REJECT},t)}{j}
       \Else
         \For{each $e,p$ with $e.P[p]=h$}
-          \State \textbf{assert} $e.T[p]=\bot\lor e.T[p]=(v_h,t_c)$; $e.T[p]\gets(v_h,t_c)$
+          \State \textbf{assert} $e.T[p]=\bot\lor e.T[p]=(v_h,t_c)$
+          \State $e.T[p]\gets(v_h,t_c)$
         \EndFor
         \State \Send{TentativeReply(h,v_h,t_c,\mathsf{ACCEPT},t_c)}{j}
       \EndIf
     \EndProcedure
     \Procedure{TentativeReplyReceived}{$j,v_j,h,v_h,t_c,vote,t$}
-      \State \textbf{assert} $h.i=i$; $e\gets E(h.\rho)$
+      \State \textbf{assert} $h.i=i$
+      \State $e\gets E(h.\rho)$
       \If{$v_h=v\land e\in\Rs\land vote=\mathsf{REJECT}$}
-        \State \textbf{assert} $e.\arr=t$; \textbf{return}
+        \State \textbf{assert} $e.\arr=t$
+        \State \textbf{return}
       \EndIf
       \If{$v_h\ne v\lor e\notin\Us\lor\neg e.proposed\lor e.\arr\ne t_c\lor j\notin H[h]$}
         \State \textbf{return}
       \EndIf
       \If{$vote=\mathsf{REJECT}$}
-        \State \Call{ResolveReceived}{$j,v_j,h,t$}
+        \State \Call{ResolveReceived}{$j,v_j,v,h,t$}
       \Else
-        \State \textbf{assert} $t=t_c$; $e.accepted[j]\gets\mathsf{true}$
-        \If{$\forall s\in H[h]:e.accepted[s]$}
-          \State \Call{ResolveReceived}{$i,v,h,t_c$}
+        \State \textbf{assert} $t=t_c$
+        \State $e.accepted[j]\gets\mathsf{true}$
+        \If{$\forall s\in H[h]\:e.accepted[s]$}
+          \State \Call{ResolveReceived}{$i,v,v,h,t_c$}
         \EndIf
       \EndIf
     \EndProcedure
   \end{algorithmic}
 \end{algorithm}
-
 \begin{algorithm}[!tb]
   \caption{2.0Ellis\_CT Shard Leader: Tentative Agreement and Resolution}
   \label{ellis-failover-agreement2}
   \begin{algorithmic}[1]
-    \Procedure{ResolveReceived}{$j,v_j,h,t$}
-      \State \textbf{assert} $h.i=i\lor j=h.i$ \Comment{Owned evidence, or decision from the owner}
+    \Procedure{ResolveReceived}{$j,v_j,v_r,h,t$}
+      \If{$v_r\ne v$}
+        \State \textbf{return}
+      \EndIf
+      \State \textbf{assert} $h.i=i\lor j=h.i$ \Comment{Owned evidence, or a resolved binding from the owner}
       \If{$h.i\ne i$}
         \State $hasTentative\gets\exists e,p:e.P[p]=h\land e.T[p]\ne\bot\land e.T[p][1]=v_j$
         \State $hasResolved\gets\exists e,p:e.P[p]=h\land e.A[p]\ne\bot$
-        \State \textbf{assert} $hasTentative\lor hasResolved$
+        \State $awaitingOwner\gets\exists e\in\Rs\cup\Us,p:e.P[p]=h\land e.A[p]=\bot$
+        \State \textbf{assert} $hasTentative\lor hasResolved\lor awaitingOwner$
+        \Statex \Comment{A pending owner lookup needs no tentative proposal}
         \For{each $e,p$ with $e.P[p]=h\land e.A[p]\ne\bot$}
-          \State \textbf{assert} $e.A[p]=t$ \Comment{A mismatch is a protocol failure; do not proceed}
+          \State \textbf{assert} $e.A[p]=t$ \Comment{A mismatch is a protocol failure. Do not proceed}
         \EndFor
       \EndIf
-      \State \Call{StoreArrival}{$h,t$} \Comment{The resolved value may differ from the tentative candidate}
+      \State \Call{setArrivalTS}{$h,t$} \Comment{The resolved value may differ from the tentative candidate}
       \If{$h.i=i$}
         \For{each $s\in H[h]$}
-          \State \Send{Resolve(h,t)}{s}
+          \State \Send{Resolve(knownView[s],h,t)}{s}
         \EndFor
         \For{each $s\in\operatorname{dom}(sentHoles[h])\setminus H[h]$}
-          \State \Send{FoundValue(sentHoles[h][s],h,t)}{s}
+          \State \Send{Resolve(sentHoles[h][s],h,t)}{s}
         \EndFor
         \State $sentHoles[h]\gets\emptyset$ \Comment{TODO: prove this fallback redundant without K messages}
       \EndIf
       \State \Call{CreatePOQ}{} \Comment{No-op until all owned arrivals are resolved}
+      \Statex \Comment{TODO N: if POQ already built, perform normal READY promotion/reinsertion}
     \EndProcedure
-    \Procedure{StoreArrival}{$h,t$}
+    \Procedure{setArrivalTS}{$h,t$}
       \If{$h.i=i\land h.\rho\in\operatorname{dom}(E)$}
-        \State $e\gets E(h.\rho)$; \textbf{assert} $e\in\Us\lor e.\arr=\bot\lor e.\arr=t$; $e.\arr\gets t$
+        \State $e\gets E(h.\rho)$
+        \State \textbf{assert} $e\in\Us\lor e.\arr=\bot\lor e.\arr=t$
+        \State $e.\arr\gets t$
         \If{$e\in\Us$}
-          \State $\Us\gets\Us\setminus\{e\}$; $\Rs\gets\Rs\cup\{e\}$
+          \State $\Us\gets\Us\setminus\{e\}$
+          \State $\Rs\gets\Rs\cup\{e\}$
         \EndIf
       \EndIf
       \For{each $e,p$ with $e.P[p]=h$}
-        \State \textbf{assert} $e.A[p]=\bot\lor e.A[p]=t$; $e.A[p]\gets t$; $e.T[p]\gets\bot$
+        \State \textbf{assert} $e.A[p]=\bot\lor e.A[p]=t$
+        \State $e.A[p]\gets t$
+        \State $e.T[p]\gets\bot$
       \EndFor
     \EndProcedure
   \end{algorithmic}
 \end{algorithm}
-
-
 \begin{algorithm}[!tb]
   \caption{Ellis\_CT Shard Leader: POQ Construction and Outstanding Integration}
   \label{ellis-failover-poq}
@@ -293,10 +364,13 @@
       \EndIf
       \State $POQ[\cdot]\gets\emptyset$
       \For{each $e\in\Rs$}
-        \State $e.\fin\gets e.\arr$; $e.ready\gets\mathsf{false}$
+        \State $e.\fin\gets e.\arr$
+        \State $e.ready\gets\mathsf{false}$
         \If{$\bot\notin e.A$}
-          \State $e.\fin\gets\max(e.\arr,\Call{foldl}{e.A})$; $e.ready\gets\mathsf{true}$
-          \State $K\gets e.m_{\mathrm{req}}.K$; $\lready[K]\gets\max(\lready[K],e.\fin+1)$
+          \State $e.\fin\gets\max(e.\arr,\Call{foldl}{e.A})$
+          \State $e.ready\gets\mathsf{true}$
+          \State $K\gets e.m_{\mathrm{req}}.K$
+          \State $\lready[K]\gets\max(\lready[K],e.\fin+1)$
         \EndIf
         \State $POQ[e.m_{\mathrm{req}}.K].\mathsf{insertSorted}(e)$
       \EndFor
@@ -304,19 +378,10 @@
       \Statex \Comment{N: ACK restoration, execution/reply replay and normal resumption remain TODO}
     \EndProcedure
     \Statex
-    \Procedure{FoundValueRecv}{$j,v_j,v_r,h,t$}
-      \If{$v_r\ne v$}
-        \State \textbf{return}
-      \EndIf
-      \State \textbf{assert} $j=h.i$ \Comment{Fulfillment of an owner lookup, not a proposal decision}
-      \State \Call{StoreArrival}{$h,t$}; \Call{CreatePOQ}{}
-      \Statex \Comment{TODO N: if POQ already built, perform the normal READY promotion/reinsertion}
-    \EndProcedure
-    \Statex
     \Procedure{ArrivalAssigned}{$h,t$}
       \State \textbf{assert} $h.i=i$ \Comment{Hook after normal VR1 assigns this arrival timestamp}
       \For{each $s\in\operatorname{dom}(sentHoles[h])$}
-        \State \Send{FoundValue(sentHoles[h][s],h,t)}{s}
+        \State \Send{Resolve(sentHoles[h][s],h,t)}{s}
       \EndFor
       \State $sentHoles[h]\gets\emptyset$
     \EndProcedure
