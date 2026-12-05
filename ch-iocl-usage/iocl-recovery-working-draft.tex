@@ -311,7 +311,7 @@
   \label{ellis-failover-agreement}
   \begin{algorithmic}[1]
     \Procedure{TentativeReceived}{$j,v_j,h,v_h,t_c$}
-      \State \textbf{assert} $j=h.i\ne i$
+      \State \textbf{assert} $j=h.i\ne i$ \Comment{Only shard that owns the op can propose}
       \State \textbf{assert} $v_h=v_j$
       \If{$mode=\mathsf{failover}\land\neg initialDone$}
         \State $tentativeBuffer.\mathsf{append}(j,v_j,Tentative(h,v_h,t_c))$
@@ -333,7 +333,7 @@
         \For{each $p \in e.P$}
           \If{$e.P[p]=h$}
             \State \textbf{assert} $e.T[p]=\bot\lor e.T[p]=(v_h,t_c)$
-            \Statex \Comment{Proposals from owner tracked per view/recovery attempt}
+            \Statex \Comment{Proposals tracked per owner's view/recovery attempt}
             \State $e.T[p]\gets(v_h,t_c)$
           \EndIf
         \EndFor
