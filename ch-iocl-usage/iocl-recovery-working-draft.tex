@@ -219,26 +219,16 @@
   \caption{2.0Ellis\_CT Shard Leader: Tentative Agreement and Resolution}
   \label{ellis-failover-agreement2}
   \begin{algorithmic}[1]
+    \Procedure{ResolveRecv}{$j,v_j,v_r,h,t$}
+      \State \Call{ResolveReceived}{$j,v_j,v_r,h,t$}
+    \EndProcedure
     \Procedure{ResolveReceived}{$j,v_j,v_r,h,t$}
       \If{$v_r\ne v$}
         \State \textbf{return}
       \EndIf
-      \State \textbf{assert} $h.i=i\lor j=h.i$ \Comment{Owned op or resolution from owner}
-      \If{$h.i\ne i$}
-        \State \textbf{assert} $\nexists e,p:e.P[p]=h \land e.A[p]\ne\bot \land e.A[p]\ne t$
-        \State \Comment{All shards should see the same externalized value}
-        % \State $hasTentative\gets\exists e,p:e.P[p]=h\land e.T[p]\ne\bot\land e.T[p][1]=v_j$
-        % \State $hasResolved\gets\exists e,p:e.P[p]=h\land e.A[p]\ne\bot$
-        % \State $awaitingOwner\gets\exists e\in\Rs\cup\Us,p:e.P[p]=h\land e.A[p]=\bot$
-        % \State \textbf{assert} $hasTentative\lor hasResolved\lor awaitingOwner$
-        % \Statex \Comment{A pending owner lookup needs no tentative proposal}
-        % \For{each $e,p$ with $e.P[p]=h\land e.A[p]\ne\bot$}
-        %   \State \textbf{assert} $e.A[p]=t$ \Comment{A mismatch is a protocol failure. Do not proceed}
-        % \EndFor
-      \EndIf
-      \State \Call{setArrivalTS}{$h,t$} %\Comment{The resolved value may differ from the tentative candidate}
+      \State \Call{setArrivalTS}{$h,t$}
       \If{$h.i=i$}
-        \For{each $s\in (H[h]\cup \operatorname{dom}(sentHoles[h])$} \Comment{Gossip found value}
+        \For{each $s\in H[h]\cup \operatorname{dom}(sentHoles[h])$} \Comment{Gossip found value}
           \State \Send{Resolve(h,t)}{s}
         \EndFor
         % \For{each $s\in H[h]$}
