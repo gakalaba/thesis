@@ -182,14 +182,9 @@
         % \State $V[h]\gets V[h]\setminus\{j\}$
         % \State $H[h]\gets H[h]\setminus\{j\}$
         % \State $N[h]\gets N[h]\setminus\{j\}$
-        \If{$a=\mathsf{VALUE}(t)$}
+        \If{$a=\mathsf{VALUE}(t)$} \Comment{Found arrivalTS externalized before failover}
           \State $V[h]\gets V[h]\cup\{j\}$
-          \If{$h.i=i$} \Comment{Found an owned op's arrivalTS}
-            \State \Call{ResolveReceived}{$j,v_j,v,h,t$}
-          \Else
-            \State \Call{setArrivalTS}{$h,t$} \Comment{Initial pred VALUE needs no tentative proposal}
-            \State \Call{CreatePOQ}{}
-          \EndIf
+          \State \Call{ResolveReceived}{$j,v_j,v,h,t$}
         \ElsIf{$a=\mathsf{HOLE}$}
           \State $H[h]\gets H[h]\cup\{j\}$
         \Else
