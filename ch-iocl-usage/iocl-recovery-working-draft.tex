@@ -322,17 +322,6 @@
           \State \Send{Tentative(h,v,e.\arr)}{s}
         \EndFor
       \EndFor
-      % \For{each $e\in\Rs$}
-      %   % \State \Call{ResolveReceived}{$i,v,v,h,e.\arr$} \Comment{Notify holes collected after an early VALUE}
-      %   \For{each $s\in (H[h]\cup \operatorname{dom}(sentHoles[h])$} \Comment{Notify late holes}
-      %     \State \Send{Resolve(h,t)}{s}
-      %   \EndFor
-      % \EndFor
-      % \While{$tentativeBuffer\ne\langle\rangle$} \Comment{Read other shard's tentative proposals}
-      %   \State $(j,v_j,m)\gets tentativeBuffer.\mathsf{popFront}()$
-      %   \State \Call{Receive}{$j,v_j,m$}
-      % \EndWhile
-      % \State \Call{CreatePOQ}{}
     \EndProcedure
   \end{algorithmic}
 \end{algorithm}
