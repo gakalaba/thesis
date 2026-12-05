@@ -133,22 +133,6 @@
         \State $shardTS\gets\max(shardTS,e.\arr+1)$
       \EndFor
     \EndProcedure
-    \Procedure{setArrivalTS}{$h,t$}
-      \If{$h.i=i\land h.\rho\in\operatorname{dom}(E)$} \Comment{Owned operation}
-        \State $e\gets E(h.\rho)$
-        \State \textbf{assert} $e\in\Us\lor e.\arr=\bot\lor e.\arr=t$
-        \State $e.\arr\gets t$
-        \If{$e\in\Us$}
-          \State $\Us\gets\Us\setminus\{e\}$
-          \State $\Rs\gets\Rs\cup\{e\}$
-        \EndIf
-      \EndIf
-      \For{each $e,p$ with $e.P[p]=h$}
-        \State \textbf{assert} $e.A[p]=\bot\lor e.A[p]=t$
-        \State $e.A[p]\gets t$
-        \State $e.T[p]\gets\bot$
-      \EndFor
-    \EndProcedure
   \end{algorithmic}
 \end{algorithm}
 
@@ -212,12 +196,87 @@
           \State $N[h]\gets N[h]\cup\{j\}$
         \EndIf
 
-      \State \Call{FinishInitialCollection}{}
+      \If{\Call{CheckForAllInquiryReplies}{}}
+        \State \Call{ProposeTentativeTimestamps}{}
+        \For{each $e\in\Rs$}
+          % \State \Call{ResolveReceived}{$i,v,v,h,e.\arr$} \Comment{Notify holes collected after an early VALUE}
+          \For{each $s\in (H[h]\cup \operatorname{dom}(sentHoles[h])$} \Comment{Notify late holes}
+            \State \Send{Resolve(h,t)}{s}
+          \EndFor
+        \EndFor
+        \While{$tentativeBuffer\ne\langle\rangle$} \Comment{Read other shard's tentative proposals}
+          \State $(j,v_j,m)\gets tentativeBuffer.\mathsf{popFront}()$
+          \State \Call{Receive}{$j,v_j,m$}
+        \EndWhile
+        \State \Call{CreatePOQ}{}
+      \EndIf
     \EndProcedure
     
   \end{algorithmic}
 \end{algorithm}
 
+\begin{algorithm}[!tb]
+  \caption{2.0Ellis\_CT Shard Leader: Tentative Agreement and Resolution}
+  \label{ellis-failover-agreement2}
+  \begin{algorithmic}[1]
+    \Procedure{ResolveReceived}{$j,v_j,v_r,h,t$}
+      \If{$v_r\ne v$}
+        \State \textbf{return}
+      \EndIf
+      \State \textbf{assert} $h.i=i\lor j=h.i$ \Comment{Owned op or resolution from owner}
+      \If{$h.i\ne i$}
+        \State \textbf{assert} $\nexists e,p:e.P[p]=h \land e.A[p]\ne\bot \land e.A[p]\ne t$
+        \State \Comment{All shards should see the same externalized value}
+        % \State $hasTentative\gets\exists e,p:e.P[p]=h\land e.T[p]\ne\bot\land e.T[p][1]=v_j$
+        % \State $hasResolved\gets\exists e,p:e.P[p]=h\land e.A[p]\ne\bot$
+        % \State $awaitingOwner\gets\exists e\in\Rs\cup\Us,p:e.P[p]=h\land e.A[p]=\bot$
+        % \State \textbf{assert} $hasTentative\lor hasResolved\lor awaitingOwner$
+        % \Statex \Comment{A pending owner lookup needs no tentative proposal}
+        % \For{each $e,p$ with $e.P[p]=h\land e.A[p]\ne\bot$}
+        %   \State \textbf{assert} $e.A[p]=t$ \Comment{A mismatch is a protocol failure. Do not proceed}
+        % \EndFor
+      \EndIf
+      \State \Call{setArrivalTS}{$h,t$} %\Comment{The resolved value may differ from the tentative candidate}
+      \If{$h.i=i$}
+        \For{each $s\in (H[h]\cup \operatorname{dom}(sentHoles[h])$} \Comment{Gossip found value}
+          \State \Send{Resolve(h,t)}{s}
+        \EndFor
+        % \For{each $s\in H[h]$}
+        %   \State \Send{Resolve(knownView[s],h,t)}{s}
+        % \EndFor
+        % \For{each $s\in\operatorname{dom}(sentHoles[h])\setminus H[h]$}
+        %   \State \Send{Resolve(sentHoles[h][s],h,t)}{s}
+        % \EndFor
+        \State $sentHoles[h]\gets\emptyset$ \Comment{TODO: prove this fallback redundant w/o K msgs}
+      \EndIf
+      \If{$mode=\mathsf{normal} \land poqBuilt$}
+        \State \Call{TryReady}{$e$}
+      \Else
+        \State \Call{CreatePOQ}{} \Comment{No-op until all owned arrivals are resolved}
+      \EndIf
+    \EndProcedure
+    \Procedure{setArrivalTS}{$h,t$}
+      \If{$h.i=i\land h.\rho\in\operatorname{dom}(E)$} \Comment{Set arrivalTS for owned op}
+        \State $e\gets E(h.\rho)$
+        \State \textbf{assert} $e\in\Us\lor e.\arr=\bot\lor e.\arr=t$
+        \State $e.\arr\gets t$
+        \If{$e\in\Us$} \Comment{Move operation to resolved set}
+          \State $\Us\gets\Us\setminus\{e\}$
+          \State $\Rs\gets\Rs\cup\{e\}$
+        \EndIf
+      \EndIf
+      \For{each $e\in\operatorname{range}(E)$} \Comment{Set for predecessor of owned op}
+        \For{each $p \in e.P$}
+          \If{$e.P[p]=h$}
+            \State \textbf{assert} $e.A[p]=\bot\lor e.A[p]=t$
+            \State $e.A[p]\gets t$
+            \State $e.T[p]\gets\bot$ \Comment{Clear all proposed values}
+          \EndIf
+        \EndFor
+      \EndFor
+    \EndProcedure
+  \end{algorithmic}
+\end{algorithm}
 
 \begin{algorithm}[!tb]
   \caption{Ellis\_CT Shard Leader: Inquiry Receipt and Collection}
@@ -229,46 +288,55 @@
     % \Statex Replies: $RecoveryInquiryReply(v_r,h,a)$ and $PredecessorInquiryReply(v_r,h,a)$
     % \Statex predecessor replies also allow $\mathsf{OWNER\_PENDING}$
     % \Statex \textsc{PredecessorInquiryReplyRecv} uses \textsc{RecoveryInquiryReplyRecv} with the same arguments
-    \Procedure{FinishInitialCollection}{}
+    \Procedure{CheckForAllInquiryReplies}{}
       \If{$initialDone$}
-        \State \textbf{return}
+        \State \textbf{return} true
       \EndIf
-      \For{each $e\in\Rs\cup\Us$}
-        \If{$V[(e.\rho,i)]\cup H[(e.\rho,i)]\cup N[(e.\rho,i)]\ne\mathcal S\setminus\{i\}$}
-          \State \textbf{return} \Comment{An owned operation still lacks an evidence reply}
+      \For{each $e\in\Rs\cup\Us$} \Comment{Check that every shard replied}
+        \State $h\gets(e.\rho,i)$
+        \If{$V[h]\cup H[h]\cup N[h]\ne\mathcal S$} \Comment{For owned ops}
+          \State \textbf{return} false
         \EndIf
-        \For{each $h_p\in e.P$ with $h_p.i\ne i$}
+        \For{each $h_p\in e.P$} \Comment{and predecessors of owned ops}
           \If{$h_p.i\notin V[h_p]\cup H[h_p]\cup N[h_p]$}
-            \State \textbf{return} \Comment{A predecessor owner still owes an initial reply}
+            \State \textbf{return} false
           \EndIf
         \EndFor
       \EndFor
       \State $initialDone\gets\mathsf{true}$
-      \For{each $e\in\mathsf{copy}(\Us)$}
+      \State \textbf{return} true
+    \EndProcedure
+    \Procedure{ProposeTentativeTimestamps}{}
+      \For{each $e\in \Us$}
+        \State $h \gets (e.\rho,i)$
         \State $K\gets e.m_{\mathrm{req}}.K$
         \State $e.\arr\gets\max(shardTS,\lready[K])$
         \State $shardTS\gets shardTS+1$
         \State $e.proposed\gets\mathsf{true}$
         % TODO: revisit repeated arrival ties when lastReadyTS[K] dominates shardTS.
         % Do not change the counter policy until that design question is resolved.
-        \For{each $s\in H[(e.\rho,i)]$}
-          \State \Send{Tentative((e.\rho,i),v,e.\arr)}{s}
-        \EndFor
-        \If{$H[(e.\rho,i)]=\emptyset$}
-          \State \Call{ResolveReceived}{$i,v,v,(e.\rho,i),e.\arr$}
+        \If{$H[h]=\emptyset$} \Comment{Only got NOPEs, can resolve}
+          \State \Call{ResolveReceived}{$i,v,v,h,e.\arr$}
         \EndIf
+        \For{each $s\in H[h]$}
+          \State \Send{Tentative(h,v,e.\arr)}{s}
+        \EndFor
       \EndFor
-      \For{each $e\in\Rs$}
-        \State \Call{ResolveReceived}{$i,v,v,(e.\rho,i),e.\arr$} \Comment{Notify holes collected after an early VALUE}
-      \EndFor
-      \While{$tentativeBuffer\ne\langle\rangle$}
-        \State $(j,v_j,m)\gets tentativeBuffer.\mathsf{popFront}()$
-        \State \Call{Receive}{$j,v_j,m$}
-      \EndWhile
-      \State \Call{CreatePOQ}{}
+      % \For{each $e\in\Rs$}
+      %   % \State \Call{ResolveReceived}{$i,v,v,h,e.\arr$} \Comment{Notify holes collected after an early VALUE}
+      %   \For{each $s\in (H[h]\cup \operatorname{dom}(sentHoles[h])$} \Comment{Notify late holes}
+      %     \State \Send{Resolve(h,t)}{s}
+      %   \EndFor
+      % \EndFor
+      % \While{$tentativeBuffer\ne\langle\rangle$} \Comment{Read other shard's tentative proposals}
+      %   \State $(j,v_j,m)\gets tentativeBuffer.\mathsf{popFront}()$
+      %   \State \Call{Receive}{$j,v_j,m$}
+      % \EndWhile
+      % \State \Call{CreatePOQ}{}
     \EndProcedure
   \end{algorithmic}
 \end{algorithm}
+
 
 \begin{algorithm}[!tb]
   \caption{Ellis\_CT Shard Leader: Tentative Agreement and Resolution}
@@ -322,46 +390,14 @@
     \EndProcedure
   \end{algorithmic}
 \end{algorithm}
+
+
 \begin{algorithm}[!tb]
-  \caption{2.0Ellis\_CT Shard Leader: Tentative Agreement and Resolution}
-  \label{ellis-failover-agreement2}
-  \begin{algorithmic}[1]
-    \Procedure{ResolveReceived}{$j,v_j,v_r,h,t$}
-      \If{$v_r\ne v$}
-        \State \textbf{return}
-      \EndIf
-      \State \textbf{assert} $h.i=i\lor j=h.i$ \Comment{Owned evidence, or a resolved binding from the owner}
-      \If{$h.i\ne i$}
-        \State $hasTentative\gets\exists e,p:e.P[p]=h\land e.T[p]\ne\bot\land e.T[p][1]=v_j$
-        \State $hasResolved\gets\exists e,p:e.P[p]=h\land e.A[p]\ne\bot$
-        \State $awaitingOwner\gets\exists e\in\Rs\cup\Us,p:e.P[p]=h\land e.A[p]=\bot$
-        \State \textbf{assert} $hasTentative\lor hasResolved\lor awaitingOwner$
-        \Statex \Comment{A pending owner lookup needs no tentative proposal}
-        \For{each $e,p$ with $e.P[p]=h\land e.A[p]\ne\bot$}
-          \State \textbf{assert} $e.A[p]=t$ \Comment{A mismatch is a protocol failure. Do not proceed}
-        \EndFor
-      \EndIf
-      \State \Call{setArrivalTS}{$h,t$} \Comment{The resolved value may differ from the tentative candidate}
-      \If{$h.i=i$}
-        \For{each $s\in H[h]$}
-          \State \Send{Resolve(knownView[s],h,t)}{s}
-        \EndFor
-        \For{each $s\in\operatorname{dom}(sentHoles[h])\setminus H[h]$}
-          \State \Send{Resolve(sentHoles[h][s],h,t)}{s}
-        \EndFor
-        \State $sentHoles[h]\gets\emptyset$ \Comment{TODO: prove this fallback redundant without K messages}
-      \EndIf
-      \State \Call{CreatePOQ}{} \Comment{No-op until all owned arrivals are resolved}
-      \Statex \Comment{TODO N: if POQ already built, perform normal READY promotion/reinsertion}
-    \EndProcedure
-  \end{algorithmic}
-\end{algorithm}
-\begin{algorithm}[!tb]
-  \caption{Ellis\_CT Shard Leader: POQ Construction and Outstanding Integration}
+  \caption{Ellis\_CT Shard Leader: POQ Construction}
   \label{ellis-failover-poq}
   \begin{algorithmic}[1]
-    \Statex $POQ[K]$: sorted by $(finalTS,\rho)$, as in the normal protocol
-    \Statex $poqBuilt$: prevents reconstruction after subsequent predecessor notifications
+    % \Statex $POQ[K]$: sorted by $(finalTS,\rho)$, as in the normal protocol
+    % \Statex $poqBuilt$: prevents reconstruction after subsequent predecessor notifications
     \Procedure{CreatePOQ}{}
       \If{$mode\ne\mathsf{failover}\lor\neg initialDone\lor\Us\ne\emptyset\lor poqBuilt$}
         \State \textbf{return}

@@ -115,12 +115,13 @@ The pseudocode for failover for \ect{} and \elin{} is shown in \cref{ellis-ct-re
 \providecommand{\leaderVROneQuorum}{\textsc{VR1QuorumRecv}}
 \providecommand{\leaderVRTwoQuorum}{\textsc{VR2QuorumRecv}}
 \providecommand{\ArrivalTSResponse}{\textsc{ArrivalTSResponse}}
+\providecommand{\ArrivalAssigned}{\textsc{ArrivalAssigned}}
 \providecommand{\FinalAck}{\textsc{FinalAck}}
 \providecommand{\leaderFinalAck}{\textsc{FinalAckRecv}}
 \providecommand{\leaderArrivalTSResp}{\textsc{ArrivalTSResponseRecv}}
 
 
-
+\newcommand{\recoveryadded}[1]{\textcolor{purple}{#1}}
 
 
 
@@ -550,6 +551,7 @@ The pseudocode for failover for \ect{} and \elin{} is shown in \cref{ellis-ct-re
         \State $K\gets e.m_{\mathrm{req}}.K$
         \State $e.\mathit{arrivalTS}\gets
           \max(\mathit{shardTS},\mathit{lastReadyTS}[K])$
+        \State \recoveryadded{$\ArrivalAssigned((e.\rho,i),e.arrivalTS)$}
         \State $e.\mathit{finalTS}\gets e.\mathit{arrivalTS}$
         \State $\mathit{shardTS}\mathrel{+}=1$
         \State $\mathit{POQ}[K].\mathsf{insertSorted}(e)$
