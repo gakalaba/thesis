@@ -188,8 +188,8 @@
           \State \Call{ResolveReceived}{$j,v_j,v,h,t$}
         \ElsIf{$a=\mathsf{HOLE}$} \Comment{Op's arrivalTS is unresolved at other shard}
           \State $H[h]\gets H[h]\cup\{j\}$
-          \If{$E(h.\rho)\in\Rs$}
-            \State \Send{Resolve(h,E(h.\rho).\arr)}{j} \Comment{Notify late holes}
+          \If{$h.i=i\land E(h.\rho)\in\Rs$}
+            \State \Send{Resolve(h,E(h.\rho).\arr)}{j} \Comment{Owners notify late holes}
           \EndIf
         \Else
           \State $N[h]\gets N[h]\cup\{j\}$ \Comment{Op never seen by other shard}
