@@ -195,7 +195,8 @@
       \If{\Call{CheckForAllInquiryReplies}{}}
         \State \Call{ProposeTentativeTimestamps}{}
         \For{each $e\in\Rs$}
-          \For{each $s\in (H[h]\cup \operatorname{dom}(sentHoles[h])$} \Comment{Notify late holes}
+          \State $h\gets(e.\rho,i)$
+          \For{each $s\in H[h]\cup \operatorname{dom}(sentHoles[h])$} \Comment{Notify late holes}
             \State \Send{Resolve(h,t)}{s}
           \EndFor
         \EndFor
@@ -203,7 +204,6 @@
           \State $(j,v_j,m)\gets tentativeBuffer.\mathsf{popFront}()$
           \State \Call{Receive}{$j,v_j,m$}
         \EndWhile
-        \State \Call{CreatePOQ}{}
       \EndIf
     \EndProcedure
     
@@ -234,8 +234,11 @@
         % \EndFor
         \State $sentHoles[h]\gets\emptyset$ \Comment{TODO: prove this fallback redundant w/o K msgs}
       \EndIf
-      \If{$mode=\mathsf{normal} \land poqBuilt$}
-        \State \normaladded{\Call{TryReady}{$e$}}
+      \If{$mode=\mathsf{normal}$}
+        \State \textbf{assert} $poqBuilt$
+        \State \normaladded{\Call{TryReady}{$e$}} \Comment{}
+      \ElsIf{$\Us=\emptyset$}
+        \State \Call{CreatePOQ}{} \Comment{Build POQ once all owned ops have arrivalTS}
       \EndIf
     \EndProcedure
     \Procedure{setArrivalTS}{$h,t$}
@@ -269,7 +272,7 @@
   \begin{algorithmic}[1]
     \Procedure{CheckForAllInquiryReplies}{}
       \If{$initialDone$}
-        \State \textbf{return} true
+        \State \textbf{return} false
       \EndIf
       \For{each $e\in\Rs\cup\Us$} \Comment{Check that every shard replied}
         \State $h\gets(e.\rho,i)$
@@ -353,15 +356,15 @@
         \Else
           \State \Call{ResolveReceived}{$j,v_j,v,h,t$}
         \EndIf
-      \Else
+        \State \textbf{return}
+      \EndIf
+      \If{$e.proposed$} \Comment{Only process accepts while no rejects seen}
+        \State \textbf{assert} $e\in\Us\land e.\arr = t_{proposed} \land j\in H[h]$
         \State $e.accepted[j]\gets\mathsf{true}$
         \If{$\forall s\in H[h]\:e.accepted[s]$}
           \State \Call{ResolveReceived}{$i,v,v,h,t_{proposed}$}
         \EndIf
       \EndIf
-      % \If{$e\notin\Us\lor\neg e.proposed\lor e.\arr\ne t_{proposed}\lor j\notin H[h]$}
-      %   \State \textbf{return}
-      % \EndIf
     \EndProcedure
   \end{algorithmic}
 \end{algorithm}
