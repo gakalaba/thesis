@@ -199,7 +199,6 @@
       \If{\Call{CheckForAllInquiryReplies}{}}
         \State \Call{ProposeTentativeTimestamps}{}
         \For{each $e\in\Rs$}
-          % \State \Call{ResolveReceived}{$i,v,v,h,e.\arr$} \Comment{Notify holes collected after an early VALUE}
           \For{each $s\in (H[h]\cup \operatorname{dom}(sentHoles[h])$} \Comment{Notify late holes}
             \State \Send{Resolve(h,t)}{s}
           \EndFor
@@ -250,6 +249,8 @@
         \State $e\gets E(h.\rho)$
         \State \textbf{assert} $e\in\Us\lor e.\arr=\bot\lor e.\arr=t$
         \State $e.\arr\gets t$
+        \State $e.proposed\gets\mathsf{false}$
+        \State $e.accepted[\cdot]\gets\mathsf{false}$
         \If{$e\in\Us$} \Comment{Move operation to resolved set}
           \State $\Us\gets\Us\setminus\{e\}$
           \State $\Rs\gets\Rs\cup\{e\}$
