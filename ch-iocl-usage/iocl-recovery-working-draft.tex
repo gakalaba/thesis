@@ -395,16 +395,17 @@
       \For{each $e\in\Rs$}
         \State $e.\fin\gets e.\arr$
         \State $e.ready\gets\mathsf{false}$
+        \State $K\gets e.m_{\mathrm{req}}.K$
         \If{$\bot\notin e.A$}
           \State $e.\fin\gets\max(e.\arr,\Call{foldl}{e.A})$
           \State $e.ready\gets\mathsf{true}$
-          \State $K\gets e.m_{\mathrm{req}}.K$
           \State $\lready[K]\gets\max(\lready[K],e.\fin+1)$
         \EndIf
-        \State $POQ[e.m_{\mathrm{req}}.K].\mathsf{insertSorted}(e)$
+        \State $POQ[K].\mathsf{insertSorted}(e)$
       \EndFor
       \State $poqBuilt\gets\mathsf{true}$
-      \Statex \Comment{N: ACK restoration, execution/reply replay and normal resumption remain TODO}
+      \State $\Rs\gets\emptyset$  \Comment{All resolved ops are now in the POQ}
+      \Statex \Comment{TODO: ACK restoration, execution/reply replay and normal resumption remain}
     \EndProcedure
     \Statex
     \Procedure{ArrivalAssigned}{$h,t$}
