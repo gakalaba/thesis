@@ -308,7 +308,7 @@
         \If{$H[h]=\emptyset$} \Comment{Only got NOPEs, can resolve}
           \State \Call{ResolveReceived}{$i,v,v,h,e.\arr$}
         \EndIf
-        \For{each $s\in H[h]$}
+        \For{each $s\in H[h]$} \Comment{Otherwise, propose a tentative value}
           \State \Send{Tentative(h,v,e.\arr)}{s}
         \EndFor
       \EndFor
