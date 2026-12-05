@@ -235,8 +235,6 @@
       \EndIf
       \If{$mode=\mathsf{normal} \land poqBuilt$}
         \State \Call{TryReady}{$e$}
-      \Else
-        \State \Call{CreatePOQ}{} \Comment{No-op until all owned arrivals are resolved}
       \EndIf
     \EndProcedure
     \Procedure{setArrivalTS}{$h,t$}
