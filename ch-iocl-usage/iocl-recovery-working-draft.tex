@@ -204,6 +204,7 @@
           \State $(j,v_j,m)\gets tentativeBuffer.\mathsf{popFront}()$
           \State \Call{Receive}{$j,v_j,m$}
         \EndWhile
+        \State \Call{CreatePOQ}{}
       \EndIf
     \EndProcedure
     
