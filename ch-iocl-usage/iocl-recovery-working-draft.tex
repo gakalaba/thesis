@@ -331,10 +331,6 @@
   \caption{Ellis\_CT Shard Leader: Tentative Agreement and Resolution}
   \label{ellis-failover-agreement}
   \begin{algorithmic}[1]
-    \Statex $Tentative(h,v_h,t_c)$
-    \Statex $TentativeReply(h,v_h,t_c,\mathit{vote},t)$
-    \Statex $Resolve(v_r,h,t)$ \Comment{Resolved binding for recipient view $v_r$}
-    \Statex \textsc{ResolveReceived} handles decisions and pending owner-lookup responses
     \Procedure{TentativeReceived}{$j,v_j,h,v_h,t_c$}
       \State \textbf{assert} $j=h.i\ne i$
       \State \textbf{assert} $v_h=v_j$
