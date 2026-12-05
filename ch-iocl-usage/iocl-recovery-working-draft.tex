@@ -223,7 +223,7 @@
       \EndIf
       \State \Call{setArrivalTS}{$h,t$}
       \If{$h.i=i$}
-        \For{each $s\in H[h]\setminus\{i\}\cup \operatorname{dom}(sentHoles[h])$} \Comment{Gossip found value}
+        \For{each $s\in H[h]\cup \operatorname{dom}(sentHoles[h])$} \Comment{Gossip found value}
           \State \Send{Resolve(h,t)}{s}
         \EndFor
         % \For{each $s\in H[h]$}
@@ -297,10 +297,10 @@
         \State $e.proposed\gets\mathsf{true}$
         % TODO: revisit repeated arrival ties when lastReadyTS[K] dominates shardTS.
         % Do not change the counter policy until that design question is resolved.
-        \If{$H[h]\setminus\{i\}=\emptyset$} \Comment{Only got NOPEs, can resolve now}
+        \If{$H[h]=\emptyset$} \Comment{Only got NOPEs, can resolve now}
           \State \Call{ResolveReceived}{$i,v,v,h,e.\arr$}
         \EndIf
-        \For{each $s\in H[h]\setminus\{i\}$} \Comment{Otherwise, propose a tentative value}
+        \For{each $s\in H[h]$} \Comment{Otherwise, propose a tentative value}
           \State \Send{Tentative(h,v,e.\arr)}{s}
         \EndFor
       \EndFor
@@ -361,7 +361,7 @@
       \If{$e.proposed$} \Comment{Only process accepts while no rejects seen}
         \State \textbf{assert} $e\in\Us\land e.\arr = t_{proposed} \land j\in H[h]$
         \State $e.accepted[j]\gets\mathsf{true}$
-        \If{$\forall s\in H[h]\setminus\{i\}\:e.accepted[s]$}
+        \If{$\forall s\in H[h]\:e.accepted[s]$}
           \State \Call{ResolveReceived}{$i,v,v,h,t_{proposed}$}
         \EndIf
       \EndIf
@@ -400,7 +400,7 @@
     \Procedure{ArrivalAssigned}{$h,t$}
       \State \Comment{Invoked after VR1 completes in normal protocol and assigns arrivalTS}
       \State \textbf{assert} $h.i=i$
-      \For{each $s\in\operatorname{dom}(sentHoles[h])\setminus\{i\}$}
+      \For{each $s\in\operatorname{dom}(sentHoles[h])$}
         \State \Send{Resolve(sentHoles[h][s],h,t)}{s}
       \EndFor
       \State $sentHoles[h]\gets\emptyset$
