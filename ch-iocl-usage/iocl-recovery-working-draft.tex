@@ -310,35 +310,35 @@
   \caption{Ellis\_CT Shard Leader: Tentative Agreement and Resolution}
   \label{ellis-failover-agreement}
   \begin{algorithmic}[1]
-    \Procedure{TentativeReceived}{$j,v_j,h,v_h,t_c$}
+    \Procedure{TentativeReceived}{$j,v_j,h,v_h,t_{proposed}$}
       \State \textbf{assert} $j=h.i\ne i$ \Comment{Only shard that owns the op can propose}
       \State \textbf{assert} $v_h=v_j$
       \If{$mode=\mathsf{failover}\land\neg initialDone$}
-        \State $tentativeBuffer.\mathsf{append}(j,v_j,Tentative(h,v_h,t_c))$
+        \State $tentativeBuffer.\mathsf{append}(j,v_j,Tentative(h,v_h,t_{proposed}))$
         \State \textbf{return} \Comment{Process proposals after all RecoveryInquiries received}
       \EndIf
-      \State $t\gets\bot$
+      \State $my\_ts\gets\bot$
       \For{each $e\in\operatorname{range}(E)$} \Comment{Check for any existing arrivalTS}
         \For{each $p \in e.P$}
           \If{$e.P[p]=h\land e.A[p]\ne\bot$}
-            \State \textbf{assert} $t=\bot\lor t=e.A[p]$ \Comment{All instances must be equal}
-            \State $t\gets e.A[p]$
+            \State \textbf{assert} $my\_ts=\bot\lor my\_ts=e.A[p]$ \Comment{All instances must be equal}
+            \State $my\_ts\gets e.A[p]$
           \EndIf
         \EndFor
       \EndFor
-      \If{$t\ne\bot$} \Comment{Had resolved arrivalTS, reject the proposal}
-        \State \Send{TentativeReply(h,v_h,t_c,\mathsf{REJECT},t)}{j}
+      \If{$my\_ts\ne\bot$} \Comment{Had resolved arrivalTS, reject the proposal}
+        \State \Send{TentativeReply(h,v_h,t_{proposed},\mathsf{REJECT},my\_ts)}{j}
       \Else
       \For{each $e\in\operatorname{range}(E)$} \Comment{Accept the proposal}
         \For{each $p \in e.P$}
           \If{$e.P[p]=h$}
-            \State \textbf{assert} $e.T[p]=\bot\lor e.T[p]=(v_h,t_c)$
+            \State \textbf{assert} $e.T[p]=\bot\lor e.T[p]=(v_h,t_{proposed})$
             \Statex \Comment{Proposals tracked per owner's view/recovery attempt}
-            \State $e.T[p]\gets(v_h,t_c)$
+            \State $e.T[p]\gets(v_h,t_{proposed})$
           \EndIf
         \EndFor
       \EndFor
-        \State \Send{TentativeReply(h,v_h,t_c,\mathsf{ACCEPT},t_c)}{j}
+        \State \Send{TentativeReply(h,v_h,t_{proposed},\mathsf{ACCEPT},t_{proposed})}{j}
       \EndIf
     \EndProcedure
     \Procedure{TentativeReplyReceived}{$j,v_j,h,v_h,t_c,vote,t$}
