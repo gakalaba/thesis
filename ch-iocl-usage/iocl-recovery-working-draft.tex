@@ -419,7 +419,8 @@
     \EndProcedure
     \Statex
     \Procedure{ArrivalAssigned}{$h,t$}
-      \State \textbf{assert} $h.i=i$ \Comment{Hook after normal VR1 assigns this arrival timestamp}
+      \State \Comment{Invoked after VR1 completes in normal protocol and assigns arrivalTS}
+      \State \textbf{assert} $h.i=i$
       \For{each $s\in\operatorname{dom}(sentHoles[h])$}
         \State \Send{Resolve(sentHoles[h][s],h,t)}{s}
       \EndFor
