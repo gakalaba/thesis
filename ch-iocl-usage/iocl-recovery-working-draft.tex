@@ -163,13 +163,13 @@
           \EndIf
         \EndFor
       \EndFor
-      \If{$t\ne\bot$}\Comment{Report previously externalized value}
+      \If{$t\ne\bot$}\Comment{Report previously externalized arrivalTS}
         \State \Send{RecoveryInquiryReply(i, h,\mathsf{VALUE}(t))}{j} 
       % \ElsIf{$\exists e\in\operatorname{range}(E),p:e.P[p]=h\land e.A[p]=\bot$}
-      \ElsIf{$sendHole$} \Comment{Unresolved value}
+      \ElsIf{$sendHole$} \Comment{Unresolved arrivalTS}
         \State $sentHoles[h][j]\gets v$
         \State \Send{RecoveryInquiryReply(i, h,\mathsf{HOLE})}{j} 
-      \Else \Comment{Never seen by this shard}
+      \Else \Comment{Op never seen by this shard}
         \State \Send{RecoveryInquiryReply(i, h,\mathsf{NOPE})}{j}
       \EndIf
     \EndProcedure
@@ -185,10 +185,10 @@
         \If{$a=\mathsf{VALUE}(t)$} \Comment{Found arrivalTS externalized before failover}
           \State $V[h]\gets V[h]\cup\{j\}$
           \State \Call{ResolveReceived}{$j,v_j,v,h,t$}
-        \ElsIf{$a=\mathsf{HOLE}$}
+        \ElsIf{$a=\mathsf{HOLE}$} \Comment{Op's arrivalTS is unresolved at other shard}
           \State $H[h]\gets H[h]\cup\{j\}$
         \Else
-          \State $N[h]\gets N[h]\cup\{j\}$
+          \State $N[h]\gets N[h]\cup\{j\}$ \Comment{Op never seen by other shard}
         \EndIf
 
       \If{\Call{CheckForAllInquiryReplies}{}}
