@@ -341,25 +341,27 @@
         \State \Send{TentativeReply(h,v_h,t_{proposed},\mathsf{ACCEPT},t_{proposed})}{j}
       \EndIf
     \EndProcedure
-    \Procedure{TentativeReplyReceived}{$j,v_j,h,v_h,t_c,vote,t$}
+    \Procedure{TentativeReplyReceived}{$j,v_j,h,v_h,t_{proposed},vote,t$}
+      \If{$v_h\ne v$} \Comment{Proposed in previous failover attempt, ignore}
+        \State \textbf{return}
+      \EndIf
       \State \textbf{assert} $h.i=i$
       \State $e\gets E(h.\rho)$
-      \If{$v_h=v\land e\in\Rs\land vote=\mathsf{REJECT}$}
-        \State \textbf{assert} $e.\arr=t$
-        \State \textbf{return}
-      \EndIf
-      \If{$v_h\ne v\lor e\notin\Us\lor\neg e.proposed\lor e.\arr\ne t_c\lor j\notin H[h]$}
-        \State \textbf{return}
-      \EndIf
       \If{$vote=\mathsf{REJECT}$}
-        \State \Call{ResolveReceived}{$j,v_j,v,h,t$}
+        \If{$e\in\Rs$}
+          \State \textbf{assert} $e.\arr=t$
+        \Else
+          \State \Call{ResolveReceived}{$j,v_j,v,h,t$}
+        \EndIf
       \Else
-        \State \textbf{assert} $t=t_c$
         \State $e.accepted[j]\gets\mathsf{true}$
         \If{$\forall s\in H[h]\:e.accepted[s]$}
-          \State \Call{ResolveReceived}{$i,v,v,h,t_c$}
+          \State \Call{ResolveReceived}{$i,v,v,h,t_{proposed}$}
         \EndIf
       \EndIf
+      % \If{$e\notin\Us\lor\neg e.proposed\lor e.\arr\ne t_{proposed}\lor j\notin H[h]$}
+      %   \State \textbf{return}
+      % \EndIf
     \EndProcedure
   \end{algorithmic}
 \end{algorithm}
