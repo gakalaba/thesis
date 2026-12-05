@@ -4,6 +4,7 @@
 \newcommand{\Rs}{\mathit{Resolved}}
 \newcommand{\Us}{\mathit{Unresolved}}
 \newcommand{\Send}[2]{\textbf{send} $#1$ to $\ell_{#2}$}
+\newcommand{\normaladded}[1]{\textcolor{purple}{#1}}
 % Candidate protocol. final-ACK/execution resumption (N) remains unspecified.
 % VR replica recovery is separate. ViewChange() installs v and returns (U,l), C=l.
 % i below is the shard ID. qualify the VR replica-number variable when composing.
@@ -234,7 +235,7 @@
         \State $sentHoles[h]\gets\emptyset$ \Comment{TODO: prove this fallback redundant w/o K msgs}
       \EndIf
       \If{$mode=\mathsf{normal} \land poqBuilt$}
-        \State \Call{TryReady}{$e$}
+        \State \normaladded{\Call{TryReady}{$e$}}
       \EndIf
     \EndProcedure
     \Procedure{setArrivalTS}{$h,t$}
