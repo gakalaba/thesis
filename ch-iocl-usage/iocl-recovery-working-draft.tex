@@ -267,12 +267,6 @@
   \caption{Ellis\_CT Shard Leader: Inquiry Receipt and Collection}
   \label{ellis-failover-inquiry}
   \begin{algorithmic}[1]
-    % \Statex $RecoveryInquiry(v_r,h)$: search surviving successor evidence for an owned arrival
-    % \Statex $PredecessorInquiry(v_r,h)$: obtain arrival from its owner
-    % \Statex both use \textsc{RecoveryInquiryRecv}
-    % \Statex Replies: $RecoveryInquiryReply(v_r,h,a)$ and $PredecessorInquiryReply(v_r,h,a)$
-    % \Statex predecessor replies also allow $\mathsf{OWNER\_PENDING}$
-    % \Statex \textsc{PredecessorInquiryReplyRecv} uses \textsc{RecoveryInquiryReplyRecv} with the same arguments
     \Procedure{CheckForAllInquiryReplies}{}
       \If{$initialDone$}
         \State \textbf{return} true
@@ -321,20 +315,29 @@
       \State \textbf{assert} $v_h=v_j$
       \If{$mode=\mathsf{failover}\land\neg initialDone$}
         \State $tentativeBuffer.\mathsf{append}(j,v_j,Tentative(h,v_h,t_c))$
-        \State \textbf{return}
+        \State \textbf{return} \Comment{Process proposals after all RecoveryInquiries received}
       \EndIf
       \State $t\gets\bot$
-      \For{each $e,p$ with $e.P[p]=h\land e.A[p]\ne\bot$}
-        \State \textbf{assert} $t=\bot\lor t=e.A[p]$
-        \State $t\gets e.A[p]$
+      \For{each $e\in\operatorname{range}(E)$} \Comment{Check for any existing arrivalTS}
+        \For{each $p \in e.P$}
+          \If{$e.P[p]=h\land e.A[p]\ne\bot$}
+            \State \textbf{assert} $t=\bot\lor t=e.A[p]$ \Comment{All instances must be equal}
+            \State $t\gets e.A[p]$
+          \EndIf
+        \EndFor
       \EndFor
-      \If{$t\ne\bot$}
+      \If{$t\ne\bot$} \Comment{Had resolved arrivalTS, reject the proposal}
         \State \Send{TentativeReply(h,v_h,t_c,\mathsf{REJECT},t)}{j}
       \Else
-        \For{each $e,p$ with $e.P[p]=h$}
-          \State \textbf{assert} $e.T[p]=\bot\lor e.T[p]=(v_h,t_c)$
-          \State $e.T[p]\gets(v_h,t_c)$
+      \For{each $e\in\operatorname{range}(E)$} \Comment{Accept the proposal}
+        \For{each $p \in e.P$}
+          \If{$e.P[p]=h$}
+            \State \textbf{assert} $e.T[p]=\bot\lor e.T[p]=(v_h,t_c)$
+            \Statex \Comment{Proposals from owner tracked per view/recovery attempt}
+            \State $e.T[p]\gets(v_h,t_c)$
+          \EndIf
         \EndFor
+      \EndFor
         \State \Send{TentativeReply(h,v_h,t_c,\mathsf{ACCEPT},t_c)}{j}
       \EndIf
     \EndProcedure
