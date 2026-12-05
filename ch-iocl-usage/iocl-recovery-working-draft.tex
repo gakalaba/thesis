@@ -188,18 +188,15 @@
           \State \Call{ResolveReceived}{$j,v_j,v,h,t$}
         \ElsIf{$a=\mathsf{HOLE}$} \Comment{Op's arrivalTS is unresolved at other shard}
           \State $H[h]\gets H[h]\cup\{j\}$
+          \If{$E(h.\rho)\in\Rs$}
+            \State \Send{Resolve(h,E(h.\rho).\arr)}{j} \Comment{Notify late holes}
+          \EndIf
         \Else
           \State $N[h]\gets N[h]\cup\{j\}$ \Comment{Op never seen by other shard}
         \EndIf
 
       \If{\Call{CheckForAllInquiryReplies}{}}
         \State \Call{ProposeTentativeTimestamps}{}
-        \For{each $e\in\Rs$}
-          \State $h\gets(e.\rho,i)$
-          \For{each $s\in H[h]\cup \operatorname{dom}(sentHoles[h])$} \Comment{Notify late holes}
-            \State \Send{Resolve(h,e.\arr)}{s}
-          \EndFor
-        \EndFor
         \While{$tentativeBuffer\ne\langle\rangle$} \Comment{Read other shard's tentative proposals}
           \State $(j,v_j,m)\gets tentativeBuffer.\mathsf{popFront}()$
           \State \Call{Receive}{$j,v_j,m$}
