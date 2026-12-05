@@ -197,7 +197,7 @@
         \For{each $e\in\Rs$}
           \State $h\gets(e.\rho,i)$
           \For{each $s\in H[h]\cup \operatorname{dom}(sentHoles[h])$} \Comment{Notify late holes}
-            \State \Send{Resolve(h,t)}{s}
+            \State \Send{Resolve(h,e.\arr)}{s}
           \EndFor
         \EndFor
         \While{$tentativeBuffer\ne\langle\rangle$} \Comment{Read other shard's tentative proposals}
